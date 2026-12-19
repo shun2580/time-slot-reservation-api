@@ -1,0 +1,65 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://openvex.dev/docs/image-scan-exceptions",
+  "author": "shun2580",
+  "timestamp": "2026-12-18T04:38:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2026-39892"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/mysql@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac?repository_url=docker.io/library/mysql"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flagged package is the copy of the Python package cryptography 46.0.5 under /usr/lib/mysqlsh/lib/python3.13/site-packages, the private Python of MySQL Shell (mysqlsh) inside this image; no other copy of cryptography exists in the image. The flaw needs Python code that passes a non-contiguous buffer to a cryptography API such as Hash.update(). The image entrypoint (docker-entrypoint.sh) mentions mysqlsh only in a comment, and the server binary (mysqld) is not linked against any Python library. This repository starts only the MySQL server (mysqld) from the image and checks it with mysqladmin; it never starts MySQL Shell or any Python code.",
+      "timestamp": "2026-12-18T04:38:00Z"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-6q48-6c7w-9gw2"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/mysql@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac?repository_url=docker.io/library/mysql"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flagged package is the copy of the Python package certifi 2026.2.25 under /usr/lib/mysqlsh/lib/python3.13/site-packages, the private Python of MySQL Shell (mysqlsh) inside this image; no other copy of certifi exists in the image. The advisory concerns only a Python client that makes a TLS connection and trusts the certifi bundle. The image entrypoint (docker-entrypoint.sh) mentions mysqlsh only in a comment, and the server binary (mysqld) is not linked against any Python library. This repository starts only the MySQL server (mysqld) from the image and checks it with mysqladmin; it never starts MySQL Shell, so no Python process in the image makes a TLS connection.",
+      "timestamp": "2026-12-18T04:38:00Z"
+    },
+    {
+      "vulnerability": {
+        "name": "GO-2026-6612"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/migrate@sha256:76cc2074cb6642631f34a898ced71e6aeaa6b1a4d78c4daa743275a22e0c5be7?repository_url=docker.io/migrate/migrate"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The flagged packages are golang.org/x/net v0.56.0 and the Go standard library go1.26.7, both compiled into /usr/local/bin/migrate. The flaw is in the HTTP/2 server: a malicious client can make the server refund connection-level flow control twice. The binary contains no HTTP server code: it is stripped (it has no symbol table), so this was read from the function names in the Go function table of the binary, and none of them belongs to the net/http Server type, to the HTTP/2 server of net/http, or to the server side of golang.org/x/net/http2; only HTTP client code and the frame code shared by both sides are present. This repository runs migrate once, as 'migrate -path=/migrations -database mysql://... up', with no published port; in the migrate v4.20.1 source, the files of that command path (the CLI, the migrate library, the mysql database driver and the file source) do not import net/http, and the command starts no HTTP server.",
+      "timestamp": "2026-12-18T04:38:00Z"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-4738"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/migrate@sha256:76cc2074cb6642631f34a898ced71e6aeaa6b1a4d78c4daa743275a22e0c5be7?repository_url=docker.io/migrate/migrate"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The flagged package is the Alpine package zlib 1.3.2-r0. The flaw is in contrib/infback9/inftree9.c of zlib, a contrib module that is not part of the zlib library (libz) itself. The package installs only usr/lib/libz.so.1 and usr/lib/libz.so.1.3.2 (apk info -L zlib), and no file named infback9 exists anywhere in the image, so the vulnerable code is not present. The zlib project also says in its release notes for 1.4 that no known compiler mishandles the pointer arithmetic and that the critical rating overstates the flaw. The migrate program is a statically linked Go binary (not a dynamic executable), so it does not load libz.",
+      "timestamp": "2026-12-18T04:38:00Z"
+    }
+  ]
+}

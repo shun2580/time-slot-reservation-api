@@ -1,0 +1,90 @@
+# Changes to the paths below need the code owner's review.
+# The last matching line wins.
+# A pattern without a leading slash matches at any depth.
+# Do not remove a line or its owner without the code owner's approval.
+# A line that matches no file does nothing: keep the lines for languages not used yet.
+
+# Every pull request waits for the code owner. This includes the specification, the table definitions,
+# the API definition (docs/time_slot_reservation_api.md, docs/time_slot_reservation_api_tables.md,
+# api/openapi.yaml) and migrations/.
+# This line stays the first rule; the lines below name the same owner.
+*                                              @shun2580
+
+# Workflows, repository settings, check exceptions and this file
+/.github/                                      @shun2580
+
+# Scripts that CI runs as checks
+/scripts/ci/                                   @shun2580
+
+# The checklist the review of a pull request follows
+/docs/review-checklist.md                      @shun2580
+
+# Secrets: ignore rules, environment templates and credential handling
+.gitignore                                     @shun2580
+.env*                                          @shun2580
+.npmrc                                         @shun2580
+
+# Secret and security scanning: settings and exceptions
+.gitleaks.toml                                 @shun2580
+.gitleaksignore                                @shun2580
+.semgrepignore                                 @shun2580
+.grype.yaml                                    @shun2580
+.grype.yml                                     @shun2580
+.grype/                                        @shun2580
+.syft.yaml                                     @shun2580
+.syft.yml                                      @shun2580
+.syft/                                         @shun2580
+zizmor.yml                                    @shun2580
+.zizmor.yml                                    @shun2580
+
+# Product code that handles secrets or credentials: add this product's own paths
+# /src/path/to/Credentials.ext                 @shun2580
+
+# Dependency definitions: add any definition file that is not listed here
+# PHP (Composer)
+composer.json                                  @shun2580
+composer.lock                                  @shun2580
+# JavaScript / TypeScript (npm, pnpm, Yarn)
+package.json                                   @shun2580
+package-lock.json                              @shun2580
+npm-shrinkwrap.json                            @shun2580
+pnpm-lock.yaml                                 @shun2580
+pnpm-workspace.yaml                            @shun2580
+yarn.lock                                      @shun2580
+# Go
+go.mod                                         @shun2580
+go.sum                                         @shun2580
+go.work                                        @shun2580
+go.work.sum                                    @shun2580
+# Python
+pyproject.toml                                 @shun2580
+requirements*.txt                              @shun2580
+uv.lock                                        @shun2580
+poetry.lock                                    @shun2580
+Pipfile                                        @shun2580
+Pipfile.lock                                   @shun2580
+setup.py                                       @shun2580
+setup.cfg                                      @shun2580
+# Other ecosystems
+Cargo.toml                                     @shun2580
+Cargo.lock                                     @shun2580
+Gemfile                                        @shun2580
+Gemfile.lock                                   @shun2580
+pom.xml                                        @shun2580
+build.gradle                                   @shun2580
+build.gradle.kts                               @shun2580
+*.csproj                                       @shun2580
+mix.exs                                        @shun2580
+mix.lock                                       @shun2580
+pubspec.yaml                                   @shun2580
+pubspec.lock                                   @shun2580
+
+# Container images: add any image definition whose name these patterns miss
+Dockerfile*                                    @shun2580
+*.Dockerfile                                   @shun2580
+Containerfile*                                 @shun2580
+*.Containerfile                                @shun2580
+*compose*.yaml                                 @shun2580
+*compose*.yml                                  @shun2580
+*override*.yaml                                @shun2580
+*override*.yml                                 @shun2580

@@ -1,0 +1,224 @@
+name: ci
+
+# pull_request and push only: never run a pull request's code with pull_request_target or workflow_run.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # product: add one job for each kind of check (tests, type check, format, build) and name every one of them
+  # in the "needs" of the "ci" job. Keep the commands in scripts/ci/, so that a change to them needs the code
+  # owner's review. A job reads the repository only, and no job uses a secret.
+  test:
+    name: test
+    runs-on: ubuntu-24.04
+    # The tests run twice on a pull request (the head, then the base commit, to count them): allow for it.
+    timeout-minutes: 40
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out the whole history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the base commit has to be there, to count its tests
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod # the "go" line of go.mod is the version that runs here
+          cache: false
+
+      # product: scripts/ci/test.sh runs the format check, go vet, the build and the tests. It writes JUnit XML into test-results/.
+      - name: Run the product's checks
+        run: bash scripts/ci/test.sh
+
+      # At least one test was executed (a skipped one does not count), and no fewer than at the base commit. The count
+      # is read from the XML that scripts/ci/test.sh wrote, not from a number kept in the repository. A push to main has
+      # no base: it needs one executed test only. The script that counts is the one at the base commit, not the one the
+      # pull request brings: a pull request that changed it to count nothing would lower its own bar. It is copied next to
+      # the original, because it finds the root of the repository from where it is. (The first pull request that adds it
+      # has none at the base, and a push has no base: both use the one in the checkout, the first with a notice. A base
+      # commit that cannot be read, or a script there that cannot be read, stops the job.)
+      - name: Check the number of executed tests
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+        run: |
+          script=scripts/ci/check-test-count.sh
+          if [ -n "$BASE_SHA" ]; then
+            # Only a readable base commit without the path lets the pull request's copy run; anything else stops here.
+            if ! git cat-file -e "$BASE_SHA^{commit}"; then
+              echo "::error::the base commit $BASE_SHA cannot be read here, so it is not known whether it has $script" >&2
+              exit 1
+            fi
+            if ! entry=$(git ls-tree "$BASE_SHA" -- "$script"); then
+              echo "::error::the tree of the base commit $BASE_SHA cannot be read, so it is not known whether it has $script" >&2
+              exit 1
+            fi
+            # The copy is written inside the checkout, a place the pull request can fill: an old file or a link there is
+            # removed first, so that the write cannot go anywhere else.
+            rm -f scripts/ci/check-test-count.base.sh
+            if [ -z "$entry" ]; then
+              echo "::notice::$script is not at the base commit: using the one of the pull request"
+            elif git show "$BASE_SHA:$script" > scripts/ci/check-test-count.base.sh; then
+              script=scripts/ci/check-test-count.base.sh
+            else
+              echo "::error::$script is at the base commit $BASE_SHA but cannot be read" >&2
+              exit 1
+            fi
+          fi
+          bash "$script" --base="$BASE_SHA"
+
+  # Finds the contract of a pull request and says whether it can still be trusted (approved by the owner, not edited
+  # since). It reads the GitHub API only and runs nothing that it reads. A pull request that is not about a contract
+  # passes with a notice, so this job is never skipped: the "ci" job below fails on a skipped job.
+  contract:
+    name: contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out the repository
+      issues: read # the contract issue, and the history of its labels
+      pull-requests: read # the description of the pull request
+    outputs:
+      applicable: ${{ steps.find.outputs.applicable }}
+      contract: ${{ steps.find.outputs.contract }}
+    steps:
+      - name: Check out the whole history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the base commit has to be there, to take its contract-of-pr.sh
+          persist-credentials: false
+
+      # The script that finds the contract is the one at the base commit, not the one the pull request brings: a pull
+      # request that changed it to say "nothing to check" would skip the rerun below. (The first pull request that adds it
+      # has none at the base, and a push has no base: both use the one in the checkout, the first with a notice. A base
+      # commit that cannot be read, or a script there that cannot be read, stops the job.)
+      - name: Find the approved contract of the pull request
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          out="$RUNNER_TEMP/contract-of-pr.out"
+          : > "$out"
+          script=scripts/ci/contract-of-pr.sh
+          if [ -n "$BASE_SHA" ]; then
+            # Only a readable base commit without the path lets the pull request's copy run; anything else stops here.
+            if ! git cat-file -e "$BASE_SHA^{commit}"; then
+              echo "::error::the base commit $BASE_SHA cannot be read here, so it is not known whether it has $script" >&2
+              exit 1
+            fi
+            if ! entry=$(git ls-tree "$BASE_SHA" -- "$script"); then
+              echo "::error::the tree of the base commit $BASE_SHA cannot be read, so it is not known whether it has $script" >&2
+              exit 1
+            fi
+            if [ -z "$entry" ]; then
+              echo "::notice::$script is not at the base commit: using the one of the pull request"
+            elif git show "$BASE_SHA:$script" > "$RUNNER_TEMP/contract-of-pr.sh"; then
+              script="$RUNNER_TEMP/contract-of-pr.sh"
+            else
+              echo "::error::$script is at the base commit $BASE_SHA but cannot be read" >&2
+              exit 1
+            fi
+          fi
+          bash "$script" --github-output "$out"
+          # An environment variable holds about 128 KiB at most: a contract and a description that do not fit fail here,
+          # with the reason, and not later with "Argument list too long".
+          if [ "$(wc -c < "$out")" -gt 100000 ]; then
+            echo "::error::the contract and the pull request description are too long to hand to the next job (limit 100000 bytes of output); shorten the description" >&2
+            exit 1
+          fi
+          cat "$out" >> "$GITHUB_OUTPUT"
+
+  # Reruns the commands of the contract's "run:" on the head commit and compares them with what the description pasted.
+  # It has no token and no write: the commands come from an issue and run here, so this job can read the repository only.
+  # A pull request with nothing to rerun passes with a notice (the job is not skipped, for the same reason as above).
+  verify:
+    name: verify
+    needs: [contract]
+    runs-on: ubuntu-24.04
+    # Each criterion has its own time limit (30 minutes at most, 50 in all): this one is only the end.
+    timeout-minutes: 60
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out the head commit of the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0 # the merge base of the head and the base commit has to be there
+          persist-credentials: false
+
+      # The script that reruns is the one at the base commit, not the one the pull request brings: a change to it cannot
+      # make its own check easier. (The first pull request that adds it has none at the base: it uses its own, with a notice.
+      # A base commit that cannot be read, or a script there that cannot be read, stops the job.)
+      - name: Rerun the commands of the contract
+        env:
+          APPLICABLE: ${{ needs.contract.outputs.applicable }}
+          CONTRACT: ${{ needs.contract.outputs.contract }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Only the two words the contract job writes are read: anything else (an empty value included) fails, so that
+          # a contract job that wrote nothing cannot make this one pass.
+          case "$APPLICABLE" in
+            true) ;;
+            false)
+              if [ -z "$BASE_SHA" ]; then
+                echo "::notice::this push has no pull request contract to rerun, so nothing was run"
+              else
+                echo "::notice::this pull request has no contract to rerun, so nothing was run"
+              fi
+              exit 0
+              ;;
+            *)
+              echo "::error::the contract job did not say whether there is a contract to rerun (applicable is '$APPLICABLE')" >&2
+              exit 1
+              ;;
+          esac
+          work=$(mktemp -d "$RUNNER_TEMP/verify.XXXXXX")
+          printf '%s' "$CONTRACT" | base64 -d > "$work/contract.json"
+          script=scripts/ci/rerun-verify.sh
+          # Only a readable base commit without the path lets the pull request's copy run; anything else stops here.
+          if [ -z "$BASE_SHA" ] || ! git cat-file -e "$BASE_SHA^{commit}"; then
+            echo "::error::the base commit '$BASE_SHA' cannot be read here, so it is not known whether it has $script" >&2
+            exit 1
+          fi
+          if ! entry=$(git ls-tree "$BASE_SHA" -- "$script"); then
+            echo "::error::the tree of the base commit $BASE_SHA cannot be read, so it is not known whether it has $script" >&2
+            exit 1
+          fi
+          if [ -z "$entry" ]; then
+            echo "::notice::$script is not at the base commit: using the one of the pull request"
+          elif git show "$BASE_SHA:$script" > "$work/rerun-verify.sh"; then
+            script="$work/rerun-verify.sh"
+          else
+            echo "::error::$script is at the base commit $BASE_SHA but cannot be read" >&2
+            exit 1
+          fi
+          bash "$script" --check --contract-json "$work/contract.json"
+
+  # One stable name for a required status check.
+  ci:
+    name: ci
+    needs: [test, contract, verify]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every job to have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
