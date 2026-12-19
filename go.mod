@@ -1,6 +1,6 @@
 module github.com/shun2580/time-slot-reservation-api
 
-go 1.27
+go 1.27.5
 
 require (
 	github.com/go-sql-driver/mysql v1.8.1
