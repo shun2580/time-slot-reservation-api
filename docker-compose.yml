@@ -5,7 +5,7 @@ name: time-slot-reservation-api
 
 services:
   mysql:
-    image: mysql:8.4.7
+    image: mysql:8.4.13.1@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
     environment:
       TZ: Asia/Tokyo
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?.env に MYSQL_ROOT_PASSWORD を書くこと}
@@ -32,7 +32,7 @@ services:
 
   migrate:
     # golang-migrate の一回限りのコンテナ。mysql が healthy になってから migrations/ を当てて終わる。
-    image: migrate/migrate:v4.18.3
+    image: migrate/migrate:v4.20.1@sha256:76cc2074cb6642631f34a898ced71e6aeaa6b1a4d78c4daa743275a22e0c5be7
     depends_on:
       mysql:
         condition: service_healthy
@@ -49,7 +49,7 @@ services:
     restart: "no"
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.4.0
+    image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
     # 開発専用の起動(start-dev)。realm は初回起動時に取り込む(--import-realm)。
     command: ["start-dev", "--import-realm"]
     environment:

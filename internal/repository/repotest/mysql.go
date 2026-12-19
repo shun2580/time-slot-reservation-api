@@ -27,7 +27,7 @@ import (
 const (
 	// mysqlImage は docker-compose.yml の mysql サービスと同じ版にそろえる。
 	// 食い違いは TestMySQLImageMatchesCompose が検出する。
-	mysqlImage = "mysql:8.4.7"
+	mysqlImage = "mysql:8.4.13.1@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac"
 
 	// 使い捨てコンテナ専用の値。秘密ではない。
 	dbName     = "slotres_test"

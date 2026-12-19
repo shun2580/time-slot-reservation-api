@@ -198,9 +198,9 @@ func errorKind(err error) string {
 	}
 }
 
-// buildHandler は、共通ミドルウェアを RequestID → Logging → Recover の順(外側から)で inner に被せる。
+// buildHandler は、共通ミドルウェアを NoSniff → RequestID → Logging → Recover の順(外側から)で inner に被せる。
 func buildHandler(inner http.Handler, logger *slog.Logger) http.Handler {
 	h := middleware.Recover(handler.InternalServerError)(inner)
 	h = middleware.Logging(logger)(h)
-	return middleware.RequestID(h)
+	return middleware.NoSniff(middleware.RequestID(h))
 }

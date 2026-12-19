@@ -26,3 +26,6 @@ go.work.sum
 # ビルド・一時
 bin/
 tmp/
+
+# Test reports of scripts/ci/test.sh
+test-results/

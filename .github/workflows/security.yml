@@ -1,0 +1,139 @@
+name: security
+
+# pull_request, push, schedule and a run by hand only: never run a pull request's code with pull_request_target or
+# workflow_run. The daily run finds a newly published vulnerability, a flaw in code that no pull request touches or an
+# expiring exception before a pull request does.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Every check is a script in scripts/ci/. Exceptions to a check belong in a tracked file under the code owner's
+# review. Inline suppression comments are ignored, and files that would change what a tool reports are refused.
+# No job uses a secret.
+
+jobs:
+  secrets:
+    name: secrets (gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out the whole history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan the history for secrets
+        run: bash scripts/ci/scan-secrets.sh
+
+  code:
+    name: code (Semgrep CE)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out the whole history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # product: choose the rule directories in scripts/ci/scan-code.sh; it fails until at least one is chosen.
+      - name: Scan the code
+        env:
+          # A pull request or a push is judged on the findings that the change adds. A run with no earlier commit (the
+          # daily run, a run by hand) judges the whole tree. Either way a finding passes only with an exception of
+          # .github/code-scan-exceptions.json or is carried by the known debt of .github/code-scan-debt.json (a debt only
+          # goes down: see README.md in this directory).
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: bash scripts/ci/scan-code.sh --base="$BASE_SHA"
+
+  # product: the audit picks the ecosystems from the tracked manifests (see README.md in this directory).
+  dependencies:
+    name: dependencies (lock files and audits)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod # the "go" line of go.mod is the version that runs here
+          cache: false
+
+      - name: Require tracked lock files and audit them
+        run: bash scripts/ci/audit-dependencies.sh
+
+  # product: list the images this repository builds in scripts/ci/scan-images.sh.
+  images:
+    name: images (digest pins and Grype)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require a digest on every image taken from a registry
+        run: bash scripts/ci/check-image-pins.sh
+
+      # Fails on a vulnerability of severity Critical with a published fix, unless a not_affected statement of the
+      # OpenVEX document .github/image-scan.openvex.json covers it. A broken or expired statement fails as well.
+      - name: Scan the images for known vulnerabilities
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/scan-images.sh
+
+  workflows:
+    name: workflows (actionlint and zizmor)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint and audit the workflows
+        run: bash scripts/ci/lint-workflows.sh
+
+  # One stable name for a required status check.
+  security:
+    name: security
+    needs: [secrets, code, dependencies, images, workflows]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every job to have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done

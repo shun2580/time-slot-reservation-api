@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "exceptions": [
+    {
+      "rule": "rules.go.lang.security.audit.xss.no-direct-write-to-responsewriter",
+      "path": "internal/handler/problem.go",
+      "code": "_, _ = w.Write(body)",
+      "status": "not_affected",
+      "justification": "inline_mitigations_already_exist",
+      "impact_statement": "本文は json.Marshal の出力で、Content-Type は application/problem+json です。利用者が送った字(URL のパスや枠の名前など)は、JSON の文字列に直した形でしか本文に入りません。加えて、この製品の処理が返す全ての応答に X-Content-Type-Options: nosniff の header も付く(cmd/api/main.go の buildHandler が全ての処理を middleware.NoSniff で包む)ので、ブラウザは本文を HTML と読み違えません。",
+      "timestamp": "2026-12-18T04:38:00Z"
+    },
+    {
+      "rule": "rules.go.lang.security.audit.xss.no-direct-write-to-responsewriter",
+      "path": "internal/handler/router_test.go",
+      "code": "_, _ = w.Write([]byte(body))",
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "試験の中の部品が、決まった本文を返すだけの行です。試験を実行する時にだけ組み込まれ、サーバーの実行ファイルには入りません。",
+      "timestamp": "2026-12-18T04:38:00Z"
+    },
+    {
+      "rule": "rules.go.lang.security.audit.xss.no-direct-write-to-responsewriter",
+      "path": "internal/handler/slot.go",
+      "code": "_, _ = w.Write(body)",
+      "status": "not_affected",
+      "justification": "inline_mitigations_already_exist",
+      "impact_statement": "本文は json.Marshal の出力で、Content-Type は application/json です。利用者が送った字(URL のパスや枠の名前など)は、JSON の文字列に直した形でしか本文に入りません。加えて、この製品の処理が返す全ての応答に X-Content-Type-Options: nosniff の header も付く(cmd/api/main.go の buildHandler が全ての処理を middleware.NoSniff で包む)ので、ブラウザは本文を HTML と読み違えません。",
+      "timestamp": "2026-12-18T04:38:00Z"
+    },
+    {
+      "rule": "rules.go.lang.security.audit.xss.no-direct-write-to-responsewriter",
+      "path": "internal/middleware/auth_test.go",
+      "code": "_, _ = w.Write(body)",
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "試験の中の部品が、決まった本文を返すだけの行です。試験を実行する時にだけ組み込まれ、サーバーの実行ファイルには入りません。",
+      "timestamp": "2026-12-18T04:38:00Z"
+    },
+    {
+      "rule": "rules.go.lang.security.audit.xss.no-direct-write-to-responsewriter",
+      "path": "internal/middleware/auth_test.go",
+      "code": "_, _ = w.Write([]byte(s.body))",
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "試験の中の部品が、決まった本文を返すだけの行です。試験を実行する時にだけ組み込まれ、サーバーの実行ファイルには入りません。",
+      "timestamp": "2026-12-18T04:38:00Z"
+    },
+    {
+      "rule": "rules.go.jwt-go.security.jwt-go-none-algorithm",
+      "path": "internal/middleware/auth_test.go",
+      "code": "return sign(e.t, jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, testKID, e.claims())",
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "「署名の無い通行証(JWT の none 方式)は拒否される」ことを確かめるために、わざと署名の無い通行証を作る試験の行です。サーバーの実行ファイルには入りません。",
+      "timestamp": "2026-12-18T04:38:00Z"
+    },
+    {
+      "rule": "rules.go.jwt-go.security.jwt-go-none-algorithm",
+      "path": "internal/middleware/auth_test.go",
+      "code": "return sign(e.t, jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, testKID, e.claims())",
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "「署名の無い通行証(JWT の none 方式)は拒否される」ことを確かめるために、わざと署名の無い通行証を作る試験の行です。サーバーの実行ファイルには入りません。",
+      "timestamp": "2026-12-18T04:38:00Z"
+    },
+    {
+      "rule": "rules.go.lang.security.audit.crypto.use-of-weak-rsa-key",
+      "path": "internal/middleware/auth_test.go",
+      "code": "weak, err := rsa.GenerateKey(rand.Reader, 1024)",
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "「弱い鍵(1024 bit の RSA)は受け付けない」ことを確かめるために、わざと弱い鍵を作る試験の行です。サーバーの実行ファイルには入りません。",
+      "timestamp": "2026-12-18T04:38:00Z"
+    },
+    {
+      "rule": "rules.go.lang.security.audit.database.string-formatted-query",
+      "path": "internal/repository/repotest/mysql_test.go",
+      "code": "if err := db.QueryRowContext(ctx, \"SHOW CREATE TABLE \"+table).Scan(&name, &ddl); err != nil {",
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "SQL の字につなぐ表の名前は、同じ関数の中に書いた決まった一覧から取り、利用者の入力は入りません。試験を実行する時にだけ組み込まれ、サーバーの実行ファイルには入りません。",
+      "timestamp": "2026-12-18T04:38:00Z"
+    }
+  ]
+}

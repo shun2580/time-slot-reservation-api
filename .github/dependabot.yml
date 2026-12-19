@@ -1,0 +1,101 @@
+# Version updates run monthly. The minor and patch updates of each package ecosystem arrive as one pull request;
+# each major update arrives as its own pull request.
+# https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#groups--
+#
+# Dependabot's pull requests are not merged: each update is filed again as a contract, and its pull request is closed.
+# The groups and the cooldown below apply to version updates only, not to security updates.
+# Docker and Docker Compose have no security updates: a vulnerable image is found by the image scan
+# (scripts/ci/scan-images.sh) and fixed by a change.
+version: 2
+
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # product: add one entry per language and kind of definition of this product, each with its own "schedule",
+  # "cooldown" and "groups", and list the matching definition files in .github/CODEOWNERS.
+  # With several entries there is one monthly pull request per ecosystem.
+  #
+  # PHP (Composer)
+  # - package-ecosystem: "composer"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "monthly"
+  #   cooldown:
+  #     default-days: 7
+  #   groups:
+  #     composer:
+  #       patterns: ["*"]
+  #       update-types: ["minor", "patch"]
+  #
+  # JavaScript / TypeScript (npm, pnpm, Yarn)
+  # - package-ecosystem: "npm"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "monthly"
+  #   cooldown:
+  #     default-days: 7
+  #   groups:
+  #     npm:
+  #       patterns: ["*"]
+  #       update-types: ["minor", "patch"]
+  #   # The major of @types/node follows the Node version of the product: it goes up in the contract that raises Node.
+  #   ignore:
+  #     - dependency-name: "@types/node"
+  #       update-types: ["version-update:semver-major"]
+  #
+  # Go
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      gomod:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+  #
+  # Python
+  # - package-ecosystem: "pip"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "monthly"
+  #   cooldown:
+  #     default-days: 7
+  #   groups:
+  #     pip:
+  #       patterns: ["*"]
+  #       update-types: ["minor", "patch"]
+  #
+  # Container images in Dockerfiles
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      docker:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+  #
+  # Container images in compose files (a separate ecosystem from "docker")
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      docker-compose:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]

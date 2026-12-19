@@ -19,6 +19,7 @@ import (
 	"github.com/go-sql-driver/mysql"
 
 	"github.com/shun2580/time-slot-reservation-api/internal/entity"
+	"github.com/shun2580/time-slot-reservation-api/internal/handler"
 	"github.com/shun2580/time-slot-reservation-api/internal/middleware"
 	"github.com/shun2580/time-slot-reservation-api/internal/usecase"
 )
@@ -60,6 +61,22 @@ func TestBuildHandler_requestIDOnResponseAndAccessLog(t *testing.T) {
 	lines := logLines(t, buf)
 	if len(lines) != 1 || lines[0]["request_id"] != "req-main-1" || lines[0]["status"] != float64(204) {
 		t.Fatalf("アクセスログが違う: %s", buf.String())
+	}
+}
+
+func TestBuildHandler_noSniffOnEveryResponse(t *testing.T) {
+	logger, _ := testLogger()
+	cases := map[string]http.Handler{
+		"ok":    http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }),
+		"error": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.NotFound(w, r) }),
+		"panic": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { panic("boom") }),
+	}
+	for name, inner := range cases {
+		rr := httptest.NewRecorder()
+		buildHandler(inner, logger).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/x", nil))
+		if got := rr.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s: X-Content-Type-Options = %q, want nosniff", name, got)
+		}
 	}
 }
 
