@@ -48,6 +48,7 @@
 | updated_at | DATETIME | NOT NULL | |
 
 - UNIQUE (slot_id, user_id):同じ利用者の重複予約を防ぐ。再予約は行を有効に戻す UPDATE
+- 再予約の UPDATE は、status を active に戻し、created_at と updated_at を再予約した時刻にする(取り消した日時などは履歴が持つ)
 - 案:slot_id の外部キーは ON DELETE RESTRICT。これで「予約が一度でも入った枠は削除できない」が DB でも守られる
 - インデックス案:(slot_id, status) 有効な予約を数えるため/(user_id, status) 自分の予約一覧のため
 

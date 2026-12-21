@@ -17,7 +17,7 @@ info:
     | /problems/already-reserved | 409 | 同じ利用者の重複予約 |
     | /problems/slot-has-active-reservations | 409 | 有効な予約がある枠を閉じようとした |
     | /problems/reservation-deadline-passed | 422 | 締切後の予約 |
-    | /problems/cancellation-deadline-passed | 422 | 取消期限(開始の24時間前)を過ぎた |
+    | /problems/cancellation-deadline-passed | 422 | 取消期限(開始の24時間前より前に限る)に当たらない |
     | /problems/rebooking-not-allowed | 422 | 代理取消された枠の再予約 |
     | /problems/slot-not-reservable | 422 | 閉じた枠への予約 |
     | /problems/slot-has-reservation-history | 422 | 予約が一度でも入った枠の削除 |
@@ -182,6 +182,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
     delete:
       operationId: deleteSlot
       tags: [slots]
@@ -198,6 +200,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /slots/{slotId}/publish:
     parameters:
@@ -218,6 +222,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /slots/{slotId}/close:
     parameters:
@@ -240,6 +246,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /slots/{slotId}/reservations:
     parameters:
@@ -295,6 +303,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /reservations:
     get:
@@ -345,7 +355,7 @@ paths:
       tags: [reservations]
       summary: 予約の取消
       description: |
-        利用者が呼ぶと本人取消(開始の24時間前まで)。
+        利用者が呼ぶと本人取消(開始の24時間前より前に限る。ちょうど24時間前は不可)。
         管理者が呼ぶと代理取消(第2段階で実装。第1段階では 403)。
         利用者が他人の予約を指定したら 404。
       responses:
@@ -359,6 +369,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
 components:
   securitySchemes:
@@ -633,6 +645,12 @@ components:
             $ref: "#/components/schemas/Problem"
     UnprocessableContent:
       description: 規則に反する(送り直しても成功しない)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ServiceUnavailable:
+      description: 一時的に利用不可(ロックの待ちの時間切れ、またはデッドロック。呼び手が再試行する。サーバーは自動では再試行しない)
       content:
         application/problem+json:
           schema:
