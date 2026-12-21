@@ -7,6 +7,8 @@
 # JUnit XML (test-results/go.xml), which scripts/ci/check-test-count.sh counts.
 # The modules named by go.mod and go.sum are downloaded by go itself (-mod=readonly: go.mod and go.sum are never rewritten).
 # The tests of the repositories and of the migrations start a MySQL container through Docker, so Docker must be running.
+# When go test passes, scripts/ci/check-go-test-results.sh then fails the checks if any test was skipped, or if a test
+# named in scripts/ci/docker-tests.txt (the tests that start a container) did not run and pass.
 # The Go toolchain is the one on the PATH (CI installs the version of go.mod); it is never switched or downloaded here.
 # Needs go and python3 (standard library only).
 # Keep test-results/ out of the repository (.gitignore).
@@ -72,4 +74,7 @@ for (package, name), result in cases.items():
         failure.text = BAD.sub("?", "".join(output.get((package, name), [])))
 ET.ElementTree(suite).write(target, encoding="utf-8", xml_declaration=True)
 PYTHON
+if [ "$status" -eq 0 ]; then
+    bash "$here/check-go-test-results.sh" test-results/go-test.jsonl "$here/docker-tests.txt" || status=$?
+fi
 exit "$status"
