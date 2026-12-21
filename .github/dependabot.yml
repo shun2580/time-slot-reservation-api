@@ -99,3 +99,10 @@ updates:
       docker-compose:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    # The mysql image stays on the line it is on. Without this entry the newest major of the image arrives as a pull request
+    # of its own and a fix inside the current line is never offered. A move to a new major is a contract of its own: it takes
+    # this entry out. Dependabot reads only docker-compose.yml here; the image that the tests start (mysqlImage in
+    # internal/repository/repotest/mysql.go) is compared with the compose file by a test.
+    ignore:
+      - dependency-name: "mysql"
+        update-types: ["version-update:semver-major"]
