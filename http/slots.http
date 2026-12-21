@@ -81,7 +81,7 @@ Authorization: Bearer {{adminToken.response.body.access_token}}
 DELETE {{host}}/slots/{{createSlot.response.body.id}}
 Authorization: Bearer {{adminToken.response.body.access_token}}
 
-### 12. 予約(利用者)— 工程D時点では 501 を返す(殿が実装する)
+### 12. 予約(利用者)— 予約の契約で実装するまでは 501 を返す
 POST {{host}}/slots/{{createSlot.response.body.id}}/reservations
 Authorization: Bearer {{userToken.response.body.access_token}}
 

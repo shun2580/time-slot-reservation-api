@@ -10,7 +10,7 @@ package handler_test
 //   - 認証は偽物。ヘッダ X-Test-Role(admin|user)と X-Test-Sub から Principal を context に入れる。
 //     users 行は SQL で直接作り、Principal.UserID をその id に合わせる。
 //   - 時刻は固定できる偽の Clock。R4 の境界(締切の1秒前・ちょうど・1秒後)を、時計を動かして試す。
-//   - 予約の行は SQL で直接入れて前提を作る(予約の usecase・repository は殿が書く)。
+//   - 予約の行は SQL で直接入れて前提を作る(予約の usecase・repository はこの試験の対象外)。
 //   - repotest.StartMySQL は1回に約11秒かかる。コンテナは1つだけ立て、repotest.Reset で場面を分ける。
 
 import (

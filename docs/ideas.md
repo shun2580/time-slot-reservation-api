@@ -1,6 +1,6 @@
-# 仕様外の案(実装しない・殿の裁量)
+# 仕様外の案(実装しない・作者の裁量)
 
-工程B各足軽の報告の「ideas」欄から集めた案の一覧。いずれも仕様(docs/time_slot_reservation_api.md)には無く、実装はしていない。採否は殿が決める。仕様の穴(Problem の errors 欠如など)は仕様内の持ち越しゆえここには載せない。
+AI エージェントの報告の「ideas」欄から集めた案の一覧。いずれも仕様(docs/time_slot_reservation_api.md)には無く、実装はしていない。採否は作者が決める。仕様の穴(Problem の errors 欠如など)は仕様内の持ち越しゆえここには載せない。
 
 - **Config の DBDSN を JSON 出力から伏せる案** — `Config` を `json.Marshal` すると DBDSN が平文で出る。`json:"-"` を付けるか `MarshalJSON` で伏せる案。
   - 出どころ: 作業の記録

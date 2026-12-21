@@ -573,7 +573,7 @@ func TestAuth_AlgorithmAllowlist(t *testing.T) {
 	}
 }
 
-// ---- 鍵の選び方: use=sig かつ alg=RS256 の鍵だけ(殿の指示) ----
+// ---- 鍵の選び方: use=sig かつ alg=RS256 の鍵だけ ----
 
 // enc 鍵(use=enc・alg=RSA-OAEP)の kid を指すトークンは、その鍵の秘密鍵で RS256 署名されていても 401。
 func TestAuth_EncKeyIsRejected(t *testing.T) {
@@ -1026,7 +1026,7 @@ func TestAuth_WWWAuthenticateIsSetBeforeErrorWriterRuns(t *testing.T) {
 	}
 }
 
-// この層は handler 層を import しない(循環を避ける。家老の訂正)。本体のファイルの import を調べる。
+// この層は handler 層を import しない(循環を避ける)。本体のファイルの import を調べる。
 func TestMiddlewarePackageDoesNotImportHandler(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil || len(files) == 0 {
