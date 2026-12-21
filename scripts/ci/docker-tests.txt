@@ -1,0 +1,11 @@
+# The top-level tests that start a Docker container (repotest.StartMySQL). scripts/ci/check-go-test-results.sh fails
+# the checks when one of them did not run and pass. One test per line: the import path of its package, white space, the
+# name of the test. Add a line for every new top-level test that starts a container, in the pull request that adds it.
+github.com/shun2580/time-slot-reservation-api/internal/handler TestSlotIntegration
+github.com/shun2580/time-slot-reservation-api/internal/repository TestSlotRepository
+github.com/shun2580/time-slot-reservation-api/internal/repository TestUserRepository_EnsureUser
+github.com/shun2580/time-slot-reservation-api/internal/repository TestUserRepository_EnsureUser_Concurrent
+github.com/shun2580/time-slot-reservation-api/internal/repository/repotest TestMigrations_RoundTrip
+github.com/shun2580/time-slot-reservation-api/internal/repository/repotest TestSchema_ConstraintsMatchSpec
+github.com/shun2580/time-slot-reservation-api/internal/repository/repotest TestSchema_ViolationsAreRejected
+github.com/shun2580/time-slot-reservation-api/internal/repository/repotest TestStartMySQL_Smoke
