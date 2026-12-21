@@ -56,7 +56,7 @@ func seedUser(t *testing.T, db *sql.DB, sub string) int64 {
 }
 
 // seedReservation は reservations に 1 行直接入れる。
-// 予約の repository は殿が書くので、枠の repository の試験では SQL で前提を作る。
+// 予約の repository は枠の repository とは別なので、枠の repository の試験では SQL で前提を作る。
 func seedReservation(t *testing.T, db *sql.DB, slotID, userID int64, status entity.ReservationStatus) {
 	t.Helper()
 	if _, err := db.Exec(`INSERT INTO reservations (public_id, slot_id, user_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, NOW(), NOW())`,

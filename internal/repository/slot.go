@@ -16,7 +16,7 @@ import (
 // db が *sql.DB なら通常の、*sql.Tx ならそのトランザクションの中の操作になる(同じ SQL を使い回す)。
 // usecase.SlotStore(db を渡したとき)と usecase.SlotTx(tx を渡したとき)の両方を満たす。
 //
-// reservations 表は読み取り(件数・存在)だけ。書き込みは殿が書く ReservationRepository の持分。
+// reservations 表は読み取り(件数・存在)だけ。書き込みは ReservationRepository の持分。
 type SlotRepository struct {
 	db DBTX
 }

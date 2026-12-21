@@ -9,7 +9,7 @@ import (
 )
 
 // problemKindByCode は usecase の業務エラー(Code)を Problem Details の type・status に写す。
-// 予約系の6種も入っている。殿が予約の usecase から usecase.Business(...) を返せば、そのまま正しい応答になる。
+// 予約系の6種も入っている。予約の usecase から usecase.Business(...) を返せば、そのまま正しい応答になる。
 var problemKindByCode = map[usecase.Code]ProblemKind{
 	usecase.CodeCapacityExceeded:           ProblemCapacityExceeded,
 	usecase.CodeAlreadyReserved:            ProblemAlreadyReserved,

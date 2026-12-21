@@ -14,7 +14,7 @@ var (
 )
 
 // Code は業務エラーの種類。handler が /problems/<code> の type と status に写す。
-// 予約系の6種は殿が使う。ここに定義済みなので、handler の写像を触らずに返せる。
+// 予約系の6種は予約の usecase が使う。ここに定義済みなので、handler の写像を触らずに返せる。
 type Code string
 
 const (

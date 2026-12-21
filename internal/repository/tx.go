@@ -46,7 +46,7 @@ func (m *TxManager) WithinTx(ctx context.Context, fn func(ctx context.Context, t
 }
 
 // txScope は usecase.Tx の実装。同じトランザクションに束ねた repository を返す。
-// 殿が予約を書くときは、ここへ reservations フィールドと Reservations() を足す。
+// 予約を足すときは、ここへ reservations フィールドと Reservations() を足す。
 type txScope struct {
 	slots *SlotRepository
 }

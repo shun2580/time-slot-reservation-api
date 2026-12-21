@@ -20,7 +20,7 @@ func (s ReservationStatus) Valid() bool {
 	return false
 }
 
-// Reservation は予約。殿が予約の usecase・repository を書くときに使う。
+// Reservation は予約。予約の usecase・repository が使う。
 type Reservation struct {
 	ID        int64
 	PublicID  string
