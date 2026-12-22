@@ -9,9 +9,12 @@ package repotest
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -35,6 +38,14 @@ const (
 	dbPassword = "test"
 
 	startTimeout = 3 * time.Minute
+
+	// refusedGrace は、一度も接続が通らず拒みだけが続く container を捨てるまでの時間。
+	// 同じ container を待ち続けても、拒み続ける型は直らぬ(待ちは延ばさず、起こし直す)。
+	refusedGrace = 30 * time.Second
+
+	// maxRestarts は StartMySQL 1 回の呼びで container を起こし直せる回数の上限。
+	// container は合わせて maxRestarts+1 個まで。
+	maxRestarts = 2
 )
 
 // resetTables は Reset が空にする表。FK で参照される側(users・slots)が後になる順に並べる。
@@ -61,6 +72,10 @@ func MigrationsDir() string {
 // 時刻は JST にそろえる(コンテナ TZ=Asia/Tokyo、--default-time-zone=+09:00、
 // 接続は parseTime=true&loc=Asia/Tokyo)。コンテナは t.Cleanup で止める。
 // Docker が使えぬときは Skip せず t.Fatal で失敗させる。
+//
+// 起こした container が一度も接続を受けず、拒まれ続けて refusedGrace たった時だけ、
+// その container を止めて起こし直す(最大 maxRestarts 回)。接続が一度通った後の失敗や、
+// 拒みでない失敗は起こし直さず、今までどおり落とす。
 func StartMySQL(t testing.TB) *sql.DB {
 	t.Helper()
 	db, _ := startMySQL(t)
@@ -74,6 +89,49 @@ func startMySQL(t testing.TB) (*sql.DB, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
 
+	h := startReady(t, ctx, mysqlRestartPolicy(), containerStarter(t), func(h *mysqlHandle) {
+		migrateUp(t, h.dsn)
+	})
+	return h.db, h.dsn
+}
+
+// restartPolicy は起こし直しの決まり。試験が短い時間を渡せるように値で持つ。
+type restartPolicy struct {
+	grace       time.Duration // 拒みだけが続いてよい時間(最初の Ping から数える)
+	maxRestarts int           // 起こし直しの上限
+	interval    time.Duration // Ping の間隔
+}
+
+// mysqlRestartPolicy は StartMySQL が使う決まり。
+func mysqlRestartPolicy() restartPolicy {
+	return restartPolicy{grace: refusedGrace, maxRestarts: maxRestarts, interval: 500 * time.Millisecond}
+}
+
+// startT は起こし直しの規則が t に求める面。testing.TB が満たす。
+type startT interface {
+	Helper()
+	Logf(format string, args ...any)
+	Fatalf(format string, args ...any)
+	Cleanup(func())
+}
+
+// mysqlHandle は起こした container 1 つへの手。
+type mysqlHandle struct {
+	db   *sql.DB
+	dsn  string
+	ping func(ctx context.Context) error
+	stop func() // container を止める。startReady が 1 度しか効かぬ形に包む。
+}
+
+// containerStarter は、MySQL の container を 1 つ起こして接続を開く(待ちは含まぬ)関数を返す。
+// 失敗しても止める container があれば、手(stop 付き)を error と一緒に返す。
+func containerStarter(t testing.TB) func(context.Context) (*mysqlHandle, error) {
+	return func(ctx context.Context) (*mysqlHandle, error) {
+		return startContainer(t, ctx)
+	}
+}
+
+func startContainer(t testing.TB, ctx context.Context) (*mysqlHandle, error) {
 	ctr, err := tcmysql.Run(ctx, mysqlImage,
 		tcmysql.WithDatabase(dbName),
 		tcmysql.WithUsername(dbUser),
@@ -88,50 +146,117 @@ func startMySQL(t testing.TB) (*sql.DB, string) {
 			return nil
 		}),
 	)
-	// 失敗しても container が返ることがある。先に止める手配をしてから失敗を見る。
+	// 失敗しても container が返ることがある。先に止める手配ができるよう、手を返す。
+	var h *mysqlHandle
 	if ctr != nil {
-		t.Cleanup(func() {
+		h = &mysqlHandle{}
+		h.stop = func() {
+			if h.db != nil {
+				_ = h.db.Close()
+			}
 			stopCtx, stop := context.WithTimeout(context.Background(), time.Minute)
 			defer stop()
 			if err := testcontainers.TerminateContainer(ctr, testcontainers.StopContext(stopCtx)); err != nil {
 				t.Logf("repotest: コンテナの停止に失敗: %v", err)
 			}
-		})
+		}
 	}
 	if err != nil {
-		t.Fatalf("repotest: MySQL コンテナを起動できない(Docker が使えるか確かめよ): %v", err)
+		return h, fmt.Errorf("repotest: MySQL コンテナを起動できない(Docker が使えるか確かめよ): %w", err)
 	}
 
 	dsn, err := ctr.ConnectionString(ctx, "parseTime=true", "loc=Asia%2FTokyo")
 	if err != nil {
-		t.Fatalf("repotest: 接続文字列を作れない: %v", err)
+		return h, fmt.Errorf("repotest: 接続文字列を作れない: %w", err)
 	}
+	h.dsn = dsn
 
 	db, err := sql.Open("mysql", dsn)
 	if err != nil {
-		t.Fatalf("repotest: sql.Open: %v", err)
+		return h, fmt.Errorf("repotest: sql.Open: %w", err)
 	}
-	t.Cleanup(func() { _ = db.Close() })
+	h.db = db
+	h.ping = db.PingContext
+	return h, nil
+}
 
-	waitPing(t, ctx, db)
-	migrateUp(t, dsn)
-	return db, dsn
+// startReady は container を起こし、接続を受けるまで待つ。待ちの後の after は 1 度だけ呼ぶ。
+//
+// 起こし直すのは、その container で Ping が一度も通らず、最初の Ping から p.grace の間、
+// Ping の error が全て拒まれた接続(isRefused)だった時だけ。1 つでも拒みでない error か 1 つの成功が
+// あれば、その container は起こし直さぬ。after(migrateUp と試験本体の手前まで)は起こし直しの外で、
+// そこでの失敗は起こし直さぬ。起こし直しは、拒まれた container を止めてから次を起こす。
+// 起こし直しは p.maxRestarts 回まで。期限(ctx)は呼び全体で 1 つ。
+func startReady(t startT, ctx context.Context, p restartPolicy, start func(context.Context) (*mysqlHandle, error), after func(*mysqlHandle)) *mysqlHandle {
+	t.Helper()
+	for n := 0; ; n++ {
+		h, err := start(ctx)
+		if h != nil {
+			h.stop = sync.OnceFunc(h.stop) // 起こし直しと t.Cleanup の両方から呼んでも、止めるのは 1 度。
+			t.Cleanup(h.stop)
+		}
+		if err != nil {
+			t.Fatalf("%v", err)
+			return nil
+		}
+
+		lastErr, ready := waitPing(t, ctx, h.ping, p)
+		if ready {
+			after(h)
+			return h
+		}
+
+		// 拒まれ続けて p.grace たった。
+		if ctx.Err() != nil || n >= p.maxRestarts {
+			reason := ctx.Err()
+			if reason == nil {
+				reason = fmt.Errorf("拒まれ続けて %v たち、起こし直しの上限 %d 回も使い切った", p.grace, p.maxRestarts)
+			}
+			t.Fatalf("repotest: MySQL に接続できない: %v (最後のエラー: %v)", reason, lastErr)
+			return nil
+		}
+		h.stop()
+		t.Logf("repotest: MySQL container restart: attempt %d of %d: 接続が一度も通らず %v の間拒まれた。最後のエラー: %v",
+			n+2, p.maxRestarts+1, p.grace, lastErr)
+	}
 }
 
 // waitPing は DB が接続を受けるまで待つ。起動ログの検知と実際の受付開始の間に隙があり得るため。
-func waitPing(t testing.TB, ctx context.Context, db *sql.DB) {
+// 接続が通れば ready=true で返る。一度も通らず、最初の Ping から p.grace の間 error が全て
+// 拒まれた接続だった時は、最後の error と ready=false で返る(起こし直しの合図)。
+// 期限(ctx)が来たら、今までどおり t.Fatalf で落とす。
+func waitPing(t startT, ctx context.Context, ping func(context.Context) error, p restartPolicy) (lastErr error, ready bool) {
 	t.Helper()
-	var err error
+	var first time.Time
+	onlyRefused := true
 	for {
-		if err = db.PingContext(ctx); err == nil {
-			return
+		err := ping(ctx)
+		if first.IsZero() {
+			first = time.Now()
+		}
+		if err == nil {
+			return nil, true
+		}
+		lastErr = err
+		if !isRefused(err) {
+			onlyRefused = false
+		}
+		if onlyRefused && time.Since(first) >= p.grace {
+			return lastErr, false
 		}
 		select {
 		case <-ctx.Done():
-			t.Fatalf("repotest: MySQL に接続できない: %v (最後のエラー: %v)", ctx.Err(), err)
-		case <-time.After(500 * time.Millisecond):
+			t.Fatalf("repotest: MySQL に接続できない: %v (最後のエラー: %v)", ctx.Err(), lastErr)
+			return lastErr, false
+		case <-time.After(p.interval):
 		}
 	}
+}
+
+// isRefused は err が、接続口が接続を拒んだ(ECONNREFUSED)ことを示すか。
+// 受け付けた後に切れた・MySQL が返した error は拒みではない。
+func isRefused(err error) bool {
+	return errors.Is(err, syscall.ECONNREFUSED)
 }
 
 // newMigrate は migrations/ を file ソースとする migrate を作る。呼び手が Close する。
