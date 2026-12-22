@@ -321,7 +321,6 @@ func TestBuildRoutes_reservationRoutesAre501Problem(t *testing.T) {
 	h := mustBuildRoutes(t, slots, allowAdmin)
 	id := entity.NewPublicID()
 	for _, c := range []struct{ method, path string }{
-		{"POST", "/slots/" + id + "/reservations"},
 		{"GET", "/slots/" + id + "/reservations"},
 		{"GET", "/reservations"},
 		{"GET", "/reservations/" + id},

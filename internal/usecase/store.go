@@ -54,13 +54,14 @@ type SlotTx interface {
 }
 
 // Tx は、1つのトランザクションの中で使う repository の束。
-// 予約を足すときは、ここへ Reservations() ReservationTx を足す。
 type Tx interface {
 	Slots() SlotTx
+	Reservations() ReservationTx
 }
 
 // TxRunner は、トランザクションを張って fn を実行する。fn が error を返せば rollback し、その error をそのまま返す
-// (errors.As で業務エラーを取り出せるように、包み直さない)。fn が panic しても rollback してから panic を続ける。
+// (errors.As で業務エラーを取り出せるように、包み直さない)。ただし、ロックの待ちの時間切れとデッドロックだけは
+// ErrUnavailable に写して返す。fn が panic しても rollback してから panic を続ける。
 type TxRunner interface {
 	WithinTx(ctx context.Context, fn func(ctx context.Context, tx Tx) error) error
 }

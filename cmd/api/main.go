@@ -79,6 +79,7 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 	defer func() { stopPing(); <-pingDone }()
 
 	slotSvc := usecase.NewSlotService(repository.NewSlotRepository(db), repository.NewTxManager(db), usecase.SystemClock{}, entity.NewPublicID)
+	reservationSvc := usecase.NewReservationService(repository.NewTxManager(db), usecase.SystemClock{}, entity.NewPublicID)
 	userSvc := usecase.NewUserService(repository.NewUserRepository(db, nil))
 	auth := middleware.NewAuth(middleware.AuthConfig{
 		Issuer:   cfg.KeycloakIssuer,
@@ -86,7 +87,7 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 		Audience: cfg.JWTAudience,
 	}, loggingProvisioner{next: userSvc}, handler.WriteStatusProblem, logger)
 
-	routes, err := buildRoutes(routeDeps{slots: slotSvc, auth: auth.Middleware})
+	routes, err := buildRoutes(routeDeps{slots: slotSvc, reservations: reservationSvc, auth: auth.Middleware})
 	if err != nil {
 		return err
 	}
@@ -135,8 +136,9 @@ func newServer(h http.Handler) *http.Server {
 // routeDeps は、buildRoutes に渡す部品。具体的な実装(DB につながる usecase、Keycloak の JWT 検証)を
 // 差し替えられるようにして、DB も Keycloak も無しで全ルートの登録を試験できるようにする。
 type routeDeps struct {
-	slots handler.SlotUsecase             // 本番は *usecase.SlotService
-	auth  func(http.Handler) http.Handler // 本番は (*middleware.Auth).Middleware
+	slots        handler.SlotUsecase             // 本番は *usecase.SlotService
+	reservations handler.ReservationUsecase      // 本番は *usecase.ReservationService
+	auth         func(http.Handler) http.Handler // 本番は (*middleware.Auth).Middleware
 }
 
 // buildRoutes は、全ルートを登録して http.Handler に組み上げる。
@@ -145,8 +147,9 @@ func buildRoutes(d routeDeps) (http.Handler, error) {
 	r.Public("GET /healthz", http.HandlerFunc(handler.Healthz))
 	r.SetAuth(d.auth)
 	handler.RegisterSlotRoutes(r, handler.NewSlotHandler(d.slots))
-	// 予約系5本は 501 を返す登録だけ。予約を実装するときは、同じ pattern を二重に登録するとエラーになるので、
-	// この呼び出しを先に消してから、実処理の登録に置き換えること。
+	handler.RegisterReservationRoutes(r, handler.NewReservationHandler(d.reservations))
+	// 残りの予約系4本は 501 を返す登録だけ。実装するときは、同じ pattern を二重に登録するとエラーになるので、
+	// stub の一覧から該当の 1 本を消してから、実処理の登録に置き換えること。
 	handler.RegisterReservationStubs(r)
 	return r.Handler()
 }
