@@ -94,17 +94,26 @@ func (r *ReservationRepository) Reactivate(ctx context.Context, s usecase.Locked
 	return nil
 }
 
-// AddHistory は履歴を 1 行足す。
-func (r *ReservationRepository) AddHistory(ctx context.Context, h usecase.ReservationHistory) error {
+// AddHistory は履歴を 1 行足す。履歴は、ロックした枠 s の予約の行にだけ足せる(予約の行を id と slot_id で引いて入れ、
+// 入った行がちょうど 1 でなければ、何も足さずに誤りを返す)。
+func (r *ReservationRepository) AddHistory(ctx context.Context, s usecase.LockedSlot, h usecase.ReservationHistory) error {
 	var from any
 	if h.From != nil {
 		from = string(*h.From)
 	}
-	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO reservation_histories (reservation_id, from_status, to_status, actor_user_id, occurred_at) VALUES (?, ?, ?, ?, ?)`,
-		h.ReservationID, from, string(h.To), h.ActorUserID, h.At)
+	res, err := r.db.ExecContext(ctx,
+		`INSERT INTO reservation_histories (reservation_id, from_status, to_status, actor_user_id, occurred_at)
+SELECT id, ?, ?, ?, ? FROM reservations WHERE id = ? AND slot_id = ?`,
+		from, string(h.To), h.ActorUserID, h.At, h.ReservationID, s.Slot.ID)
 	if err != nil {
 		return fmt.Errorf("reservation_histories への挿入に失敗: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("reservation_histories の挿入の行数を得られない: %w", err)
+	}
+	if n != 1 {
+		return fmt.Errorf("reservation_histories: 予約 %d はロックした枠 %d の行でない(入った行 %d)", h.ReservationID, s.Slot.ID, n)
 	}
 	return nil
 }

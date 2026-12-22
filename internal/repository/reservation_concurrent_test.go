@@ -262,6 +262,44 @@ func TestReservationRepository_Concurrent_Capacity(t *testing.T) {
 			t.Fatalf("戻っていない: %+v", c)
 		}
 	})
+
+	t.Run("履歴は、ロックした枠の予約の行にだけ足せる", func(t *testing.T) {
+		e.reset(t, 1)
+		a, b := e.publishedSlot(t, 5), e.publishedSlot(t, 5)
+		view, err := e.res.Reserve(ctx, e.users[0], a.PublicID) // 枠 a の予約(履歴 1 行)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := usecase.ReservationHistory{ReservationID: view.Reservation.ID, To: entity.ReservationActive, ActorUserID: e.users[0].UserID, At: rsvClockNow}
+		// 枠 b をロックして、枠 a の予約の履歴を足そうとすると誤りになり、何も足されず、トランザクションも戻る。
+		err = e.txm.WithinTx(ctx, func(ctx context.Context, tx usecase.Tx) error {
+			locked, err := tx.Slots().LockByPublicID(ctx, b.PublicID)
+			if err != nil {
+				return err
+			}
+			return tx.Reservations().AddHistory(ctx, locked, h)
+		})
+		if err == nil {
+			t.Fatal("別の枠をロックして履歴を足せてしまった")
+		}
+		if c := e.count(t, a.ID); c.histories != 1 {
+			t.Fatalf("履歴が増えた: %+v", c)
+		}
+		// 枠 a をロックして足すと、ちょうど 1 行足される。
+		err = e.txm.WithinTx(ctx, func(ctx context.Context, tx usecase.Tx) error {
+			locked, err := tx.Slots().LockByPublicID(ctx, a.PublicID)
+			if err != nil {
+				return err
+			}
+			return tx.Reservations().AddHistory(ctx, locked, h)
+		})
+		if err != nil {
+			t.Fatalf("枠 a をロックして履歴を足せない: %v", err)
+		}
+		if c := e.count(t, a.ID); c.histories != 2 {
+			t.Fatalf("履歴 %d 行, want 2", c.histories)
+		}
+	})
 }
 
 // 再予約も、新規と同じ定員の確認を通る。定員 5・有効 3・本人取消済み 10 人が同時に再予約すると、成功は 2・残りは capacity-exceeded。

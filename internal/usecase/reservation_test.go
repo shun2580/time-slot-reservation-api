@@ -73,7 +73,7 @@ func (f *rsvFake) Reactivate(_ context.Context, _ usecase.LockedSlot, r entity.R
 	f.saved = r
 	return nil
 }
-func (f *rsvFake) AddHistory(_ context.Context, h usecase.ReservationHistory) error {
+func (f *rsvFake) AddHistory(_ context.Context, _ usecase.LockedSlot, h usecase.ReservationHistory) error {
 	f.calls = append(f.calls, "history")
 	f.history = append(f.history, h)
 	return nil

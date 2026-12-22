@@ -223,6 +223,6 @@ func (f failingTx) Reservations() usecase.ReservationTx {
 
 type failingReservations struct{ usecase.ReservationTx }
 
-func (failingReservations) AddHistory(context.Context, usecase.ReservationHistory) error {
+func (failingReservations) AddHistory(context.Context, usecase.LockedSlot, usecase.ReservationHistory) error {
 	return errors.New("履歴の書き込みを失敗させた")
 }

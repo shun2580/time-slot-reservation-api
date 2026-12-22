@@ -33,8 +33,8 @@ type ReservationTx interface {
 	Insert(ctx context.Context, s LockedSlot, r entity.Reservation) (entity.Reservation, error)
 	// Reactivate は、取り消し済みの行を有効に戻し、created_at と updated_at を at にする。
 	Reactivate(ctx context.Context, s LockedSlot, r entity.Reservation, at time.Time) error
-	// AddHistory は履歴を 1 行足す。
-	AddHistory(ctx context.Context, h ReservationHistory) error
+	// AddHistory は履歴を 1 行足す。h.ReservationID の予約の行が、ロックした枠 s の行でなければ誤りにする。
+	AddHistory(ctx context.Context, s LockedSlot, h ReservationHistory) error
 }
 
 // ReservationService は予約と再予約の業務規則を持つ。
@@ -100,7 +100,7 @@ func (s *ReservationService) Reserve(ctx context.Context, actor Actor, slotPubli
 				return err
 			}
 			own.Status, own.CreatedAt, own.UpdatedAt = entity.ReservationActive, now, now
-			if err := tx.Reservations().AddHistory(ctx, ReservationHistory{ReservationID: own.ID, From: &from, To: entity.ReservationActive, ActorUserID: actor.UserID, At: now}); err != nil {
+			if err := tx.Reservations().AddHistory(ctx, locked, ReservationHistory{ReservationID: own.ID, From: &from, To: entity.ReservationActive, ActorUserID: actor.UserID, At: now}); err != nil {
 				return err
 			}
 			out = ReservationView{Reservation: own, Slot: slot}
@@ -112,7 +112,7 @@ func (s *ReservationService) Reserve(ctx context.Context, actor Actor, slotPubli
 		if err != nil {
 			return err
 		}
-		if err := tx.Reservations().AddHistory(ctx, ReservationHistory{ReservationID: saved.ID, To: entity.ReservationActive, ActorUserID: actor.UserID, At: now}); err != nil {
+		if err := tx.Reservations().AddHistory(ctx, locked, ReservationHistory{ReservationID: saved.ID, To: entity.ReservationActive, ActorUserID: actor.UserID, At: now}); err != nil {
 			return err
 		}
 		out = ReservationView{Reservation: saved, Slot: slot}
