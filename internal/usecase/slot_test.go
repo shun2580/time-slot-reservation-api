@@ -110,6 +110,9 @@ func (f *fakeSlots) Delete(_ context.Context, _ usecase.LockedSlot) error {
 }
 
 func (f *fakeSlots) Slots() usecase.SlotTx { return f }
+func (f *fakeSlots) Reservations() usecase.ReservationTx {
+	panic("slot tests do not use reservations")
+}
 
 func (f *fakeSlots) WithinTx(ctx context.Context, fn func(context.Context, usecase.Tx) error) error {
 	f.calls = append(f.calls, "begin")
