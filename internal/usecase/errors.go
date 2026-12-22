@@ -11,6 +11,9 @@ var (
 	ErrForbidden = errors.New("権限がない")
 	// ErrNotFound は、対象が無い、または見る権限がない(他人の予約・利用者から見た下書きの枠)。存在を漏らさぬため区別しない。
 	ErrNotFound = errors.New("対象が見つからない")
+	// ErrUnavailable は、ロックの待ちの時間切れか、デッドロックでデータベースに中断されたこと。handler が 503 に写す。
+	// 再試行は呼び手に任せ、サーバーは自動では再試行しない。
+	ErrUnavailable = errors.New("一時的に利用できない")
 )
 
 // Code は業務エラーの種類。handler が /problems/<code> の type と status に写す。

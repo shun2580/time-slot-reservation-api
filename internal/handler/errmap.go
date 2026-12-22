@@ -47,6 +47,9 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		WriteStatusProblem(w, r, http.StatusForbidden, "")
 	case errors.Is(err, usecase.ErrNotFound):
 		NotFound(w, r)
+	case errors.Is(err, usecase.ErrUnavailable): // ロックの待ちの時間切れ・デッドロック。再試行は呼び手に任せる
+		middleware.LoggerFrom(r.Context()).Warn("一時的に利用できない(ロックの待ちの時間切れかデッドロック)")
+		WriteStatusProblem(w, r, http.StatusServiceUnavailable, "")
 	default:
 		middleware.LoggerFrom(r.Context()).Error("想定外のエラー", "error", err)
 		InternalServerError(w, r)

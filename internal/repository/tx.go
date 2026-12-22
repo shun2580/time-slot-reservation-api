@@ -36,19 +36,20 @@ func (m *TxManager) WithinTx(ctx context.Context, fn func(ctx context.Context, t
 		}
 	}()
 
-	if err = fn(ctx, txScope{slots: NewSlotRepository(sqlTx)}); err != nil {
-		return err // 包み直さない(errors.As で業務エラーを取り出せるように)
+	if err = fn(ctx, txScope{slots: NewSlotRepository(sqlTx), reservations: NewReservationRepository(sqlTx)}); err != nil {
+		return unavailableOrSame(err) // ロックの待ちの時間切れとデッドロックだけ ErrUnavailable に写す。他は包み直さない
 	}
 	if err = sqlTx.Commit(); err != nil {
-		return fmt.Errorf("コミットできない: %w", err)
+		return fmt.Errorf("コミットできない: %w", unavailableOrSame(err))
 	}
 	return nil
 }
 
 // txScope は usecase.Tx の実装。同じトランザクションに束ねた repository を返す。
-// 予約を足すときは、ここへ reservations フィールドと Reservations() を足す。
 type txScope struct {
-	slots *SlotRepository
+	slots        *SlotRepository
+	reservations *ReservationRepository
 }
 
-func (t txScope) Slots() usecase.SlotTx { return t.slots }
+func (t txScope) Slots() usecase.SlotTx               { return t.slots }
+func (t txScope) Reservations() usecase.ReservationTx { return t.reservations }
