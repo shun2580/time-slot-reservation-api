@@ -9,7 +9,7 @@ import (
 // ContentTypeProblem は、RFC 9457 の Problem Details の Content-Type。
 const ContentTypeProblem = "application/problem+json"
 
-// aboutBlank は、業務エラーではない応答(401・403・404・500・501)の type。
+// aboutBlank は、業務エラーではない応答(401・403・404・500)の type。
 // api/openapi.yaml に定めがないための仮の扱い(RFC 9457 の既定値)。
 const aboutBlank = "about:blank"
 
@@ -82,7 +82,7 @@ func WriteValidationProblem(w http.ResponseWriter, r *http.Request, errs []Field
 	writeProblem(w, r, Problem{Type: k.Type, Title: k.Title, Status: k.Status, Errors: errs})
 }
 
-// WriteStatusProblem は、業務エラー以外(401・403・404・500・501 など)を Problem Details で返す。
+// WriteStatusProblem は、業務エラー以外(401・403・404・500 など)を Problem Details で返す。
 // type は about:blank、title は HTTP のステータス文言(RFC 9457 の about:blank の定め)。
 func WriteStatusProblem(w http.ResponseWriter, r *http.Request, status int, detail string) {
 	writeProblem(w, r, Problem{Type: aboutBlank, Title: http.StatusText(status), Status: status, Detail: detail})
@@ -109,9 +109,4 @@ func NotFound(w http.ResponseWriter, r *http.Request) {
 // InternalServerError は、500 の Problem Details を返す。内部の事情は本文に出さない。
 func InternalServerError(w http.ResponseWriter, r *http.Request) {
 	WriteStatusProblem(w, r, http.StatusInternalServerError, "")
-}
-
-// NotImplemented は、501 の Problem Details を返す。予約系ルートの仮の受け皿(工程Dで置き換える)。
-func NotImplemented(w http.ResponseWriter, r *http.Request) {
-	WriteStatusProblem(w, r, http.StatusNotImplemented, "")
 }
