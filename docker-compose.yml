@@ -67,6 +67,8 @@ services:
       SLOTRES_USER1_PASSWORD: ${SLOTRES_USER1_PASSWORD:?.env に SLOTRES_USER1_PASSWORD を書くこと}
       SLOTRES_USER2_PASSWORD: ${SLOTRES_USER2_PASSWORD:?.env に SLOTRES_USER2_PASSWORD を書くこと}
       SLOTRES_ADMIN1_PASSWORD: ${SLOTRES_ADMIN1_PASSWORD:?.env に SLOTRES_ADMIN1_PASSWORD を書くこと}
+      # 送信処理のサービス用クライアントの秘密。取り込みの時に realm JSON の ${...} に入る。
+      SLOTRES_SENDER_CLIENT_SECRET: ${APP_KEYCLOAK_CLIENT_SECRET:?.env に APP_KEYCLOAK_CLIENT_SECRET を書くこと}
     ports:
       # 開発用の管理コンソールを LAN に晒さぬよう、mysql と同じく 127.0.0.1 のみに公開する。
       - "127.0.0.1:8081:8080"
@@ -130,6 +132,8 @@ services:
         condition: service_completed_successfully
       mailpit:
         condition: service_started
+      keycloak:
+        condition: service_healthy
     environment:
       TZ: Asia/Tokyo
       APP_DB_HOST: ${APP_DB_HOST:?.env に APP_DB_HOST を書くこと}
@@ -140,6 +144,10 @@ services:
       APP_SMTP_HOST: ${APP_SMTP_HOST:?.env に APP_SMTP_HOST を書くこと}
       APP_SMTP_PORT: ${APP_SMTP_PORT:?.env に APP_SMTP_PORT を書くこと}
       APP_MAIL_FROM: ${APP_MAIL_FROM:?.env に APP_MAIL_FROM を書くこと}
+      # 宛先の利用者を読む Keycloak(compose の中の名でつなぐ)と、サービス用クライアント。
+      APP_KEYCLOAK_REALM_URL: ${APP_KEYCLOAK_REALM_URL:?.env に APP_KEYCLOAK_REALM_URL を書くこと}
+      APP_KEYCLOAK_CLIENT_ID: ${APP_KEYCLOAK_CLIENT_ID:?.env に APP_KEYCLOAK_CLIENT_ID を書くこと}
+      APP_KEYCLOAK_CLIENT_SECRET: ${APP_KEYCLOAK_CLIENT_SECRET:?.env に APP_KEYCLOAK_CLIENT_SECRET を書くこと}
 
   mailpit:
     # 開発用の受け皿。SMTP の口も画面の口もホストへは出さない。届いたメールは `docker compose exec mailpit wget -qO- http://127.0.0.1:8025/api/v1/messages` で見る。

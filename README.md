@@ -78,7 +78,7 @@ curl http://localhost:8080/healthz
 | `http://localhost:8081` | Keycloak の管理画面(`.env` の `KC_BOOTSTRAP_ADMIN_` で始まる値でログインする) |
 | `127.0.0.1:3307` | MySQL(手元の DB クライアント用) |
 
-送信処理(`sender`)と、開発用のメールの受け皿(`mailpit`)も起動する。受け皿は、画面の口も SMTP の口もホストへは出さない。届いたメールは次で見る。ただし、宛先のメールアドレスを取る作りがまだ無いので、送信処理はメールを送らない。
+送信処理(`sender`)と、開発用のメールの受け皿(`mailpit`)も起動する。受け皿は、画面の口も SMTP の口もホストへは出さない。届いたメールは次で見る。送信処理は、通知待ちの行があると、宛先のメールアドレスを Keycloak の管理 API から取って送る。通知待ちの行を書く代理取消は、まだ無い。
 
 ```sh
 docker compose exec mailpit wget -qO- http://127.0.0.1:8025/api/v1/messages
@@ -109,6 +109,9 @@ docker compose down -v   # DB の中身も消す
 | `APP_SMTP_HOST` | メールサーバーのホスト名 | sender |
 | `APP_SMTP_PORT` | メールサーバーのポート | sender |
 | `APP_MAIL_FROM` | 通知メールの差出人 | sender |
+| `APP_KEYCLOAK_REALM_URL` | 通知の宛先を読む Keycloak の realm の URL | sender |
+| `APP_KEYCLOAK_CLIENT_ID` | 宛先を読むサービス用クライアントの ID | sender |
+| `APP_KEYCLOAK_CLIENT_SECRET` | そのクライアントの秘密(Keycloak が realm を取り込む時にも使う) | keycloak・sender |
 | `MYSQL_ROOT_PASSWORD` | MySQL の root のパスワード | mysql |
 | `KC_BOOTSTRAP_ADMIN_USERNAME` | Keycloak の初期管理者の名前 | keycloak |
 | `KC_BOOTSTRAP_ADMIN_PASSWORD` | Keycloak の初期管理者のパスワード | keycloak |
@@ -139,7 +142,7 @@ bash scripts/ci/test.sh
 Docker を使わない試験だけを走らせる時は、次の package を指定する。
 
 ```sh
-go test ./cmd/... ./internal/config ./internal/entity ./internal/mail ./internal/middleware ./internal/usecase
+go test ./cmd/... ./internal/config ./internal/entity ./internal/keycloak ./internal/mail ./internal/middleware ./internal/usecase
 ```
 
 `internal/handler` と `internal/repository` 以下は、Docker を使う試験を含むので入れていない。
