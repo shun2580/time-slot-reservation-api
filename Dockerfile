@@ -12,6 +12,7 @@ RUN go mod download
 
 COPY . .
 RUN go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
+RUN go build -trimpath -ldflags="-s -w" -o /out/sender ./cmd/sender
 
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
@@ -19,6 +20,7 @@ FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c
 RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app
 
 COPY --from=builder /out/api /usr/local/bin/api
+COPY --from=builder /out/sender /usr/local/bin/sender
 
 USER app
 EXPOSE 8080
