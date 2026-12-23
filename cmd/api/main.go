@@ -148,7 +148,7 @@ func buildRoutes(d routeDeps) (http.Handler, error) {
 	r.SetAuth(d.auth)
 	handler.RegisterSlotRoutes(r, handler.NewSlotHandler(d.slots))
 	handler.RegisterReservationRoutes(r, handler.NewReservationHandler(d.reservations))
-	// 残りの予約系4本は 501 を返す登録だけ。実装するときは、同じ pattern を二重に登録するとエラーになるので、
+	// 残りの予約系3本は 501 を返す登録だけ。実装するときは、同じ pattern を二重に登録するとエラーになるので、
 	// stub の一覧から該当の 1 本を消してから、実処理の登録に置き換えること。
 	handler.RegisterReservationStubs(r)
 	return r.Handler()
