@@ -263,12 +263,12 @@ func TestReservationRepository_Concurrent_CancelSlotLock(t *testing.T) {
 		var once sync.Once
 		release := func() { once.Do(func() { _ = holder.Rollback() }) }
 		defer release()
-		for _, q := range []string{
-			`SELECT id FROM slots WHERE public_id = '` + s.PublicID + `' FOR UPDATE`,
-			`SELECT id FROM reservations WHERE public_id = '` + id + `' FOR UPDATE`,
+		for _, q := range []struct{ query, publicID string }{
+			{`SELECT id FROM slots WHERE public_id = ? FOR UPDATE`, s.PublicID},
+			{`SELECT id FROM reservations WHERE public_id = ? FOR UPDATE`, id},
 		} {
 			var n int64
-			if err := holder.QueryRowContext(ctx, q).Scan(&n); err != nil {
+			if err := holder.QueryRowContext(ctx, q.query, q.publicID).Scan(&n); err != nil {
 				t.Fatal(err)
 			}
 		}
