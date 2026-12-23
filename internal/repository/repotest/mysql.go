@@ -1,8 +1,10 @@
 // Package repotest は repository の試験が共有する土台を置く。
 // testcontainers-go で MySQL を立て、migrations/ を全て当てた *sql.DB を渡す。
 //
-// 設計:試験ごとに新規コンテナを立てる(StartMySQL)。試験どうしが状態を共有せず、
-// 実行順や並列実行に依らぬことを優先した。起動に十数秒かかるため、
+// 設計:container は試験の package(試験の実行ファイル)ごとに 1 つ起こして使い回し、StartMySQL の
+// 呼びごとに新しい database を作って migrations/ を当てる。試験どうしは表を共有しない。
+// database は消さず、container ごと捨てる(Main)。閉じ残した取引があると DROP DATABASE は待ち続けるため。
+// server 全体の値(SHOW GLOBAL STATUS 等)を読む試験は、StartOwnMySQL で専用の container を使う。
 // 1つの試験の中で場面を分けたいときは Reset で表を空に戻して使い回す。
 package repotest
 
@@ -11,8 +13,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -24,7 +28,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcmysql "github.com/testcontainers/testcontainers-go/modules/mysql"
 
-	_ "github.com/go-sql-driver/mysql" // database/sql の "mysql" ドライバ
+	"github.com/go-sql-driver/mysql" // database/sql の "mysql" ドライバ
 )
 
 const (
@@ -36,6 +40,9 @@ const (
 	dbName     = "slotres_test"
 	dbUser     = "test"
 	dbPassword = "test"
+	// rootUser は共有の container の中で、database を作って権を渡す時と、試験の終わりに接続の数 2 つを読む時に使う。mysql の module は
+	// MYSQL_ROOT_PASSWORD に dbPassword と同じ値を入れる。
+	rootUser = "root"
 
 	startTimeout = 3 * time.Minute
 
@@ -68,14 +75,15 @@ func MigrationsDir() string {
 	return filepath.Join(RepoRoot(), "migrations")
 }
 
-// StartMySQL は MySQL のコンテナを立て、migrations/ を全て当てた *sql.DB を返す。
-// 時刻は JST にそろえる(コンテナ TZ=Asia/Tokyo、--default-time-zone=+09:00、
-// 接続は parseTime=true&loc=Asia/Tokyo)。コンテナは t.Cleanup で止める。
+// StartMySQL は、package で 1 つの MySQL のコンテナに新しい database を作り、migrations/ を全て当てた
+// *sql.DB を返す。時刻は JST にそろえる(コンテナ TZ=Asia/Tokyo、--default-time-zone=+09:00、
+// 接続は parseTime=true&loc=Asia/Tokyo)。*sql.DB は t.Cleanup で閉じ、コンテナは Main が止める。
 // Docker が使えぬときは Skip せず t.Fatal で失敗させる。
 //
 // 起こした container が一度も接続を受けず、拒まれ続けて refusedGrace たった時だけ、
 // その container を止めて起こし直す(最大 maxRestarts 回)。接続が一度通った後の失敗や、
-// 拒みでない失敗は起こし直さず、今までどおり落とす。
+// 拒みでない失敗は起こし直さず、今までどおり落とす。起こせなかった時は、次の呼びがもう一度起こす。
+// 起こした後に container が死んだ時は起こし直さず、後の呼びは database を作る所で落ちる。
 func StartMySQL(t testing.TB) *sql.DB {
 	t.Helper()
 	db, _ := startMySQL(t)
@@ -89,10 +97,166 @@ func startMySQL(t testing.TB) (*sql.DB, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
 
-	h := startReady(t, ctx, mysqlRestartPolicy(), containerStarter(t), func(h *mysqlHandle) {
+	dsn := newDatabase(t, ctx, sharedFor(t, ctx))
+	db, err := openPool(dsn)
+	if err != nil {
+		t.Fatalf("repotest: sql.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	migrateUp(t, dsn)
+	return db, dsn
+}
+
+// StartOwnMySQL は、この呼びだけの MySQL のコンテナを立て、migrations/ を全て当てた *sql.DB を返す。
+// server 全体の値を読む試験のためにある。コンテナは t.Cleanup で止める。
+func StartOwnMySQL(t testing.TB) *sql.DB {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	defer cancel()
+
+	h := startReady(t, ctx, mysqlRestartPolicy(), containerStarter(t.Logf), func(h *mysqlHandle) {
 		migrateUp(t, h.dsn)
 	})
-	return h.db, h.dsn
+	return h.db
+}
+
+// sharedServer は package の試験が使い回す MySQL のコンテナ。
+type sharedServer struct {
+	dsn   string  // dbUser で dbName を指す DSN
+	admin *sql.DB // rootUser の接続。database を作って dbUser に権を渡し、試験の終わりに接続の数 2 つを読む
+	stop  func()
+}
+
+var shared struct {
+	mu        sync.Mutex
+	server    *sharedServer // 接続を受ける container が起きるまで nil
+	databases int           // 作った database の数。名の重ならぬ番号にも使う
+}
+
+// serverT は共有の container を起こす間の t。container を止めるのは試験の終わりでなく
+// package の終わりなので、Cleanup を預かる。
+type serverT struct {
+	testing.TB
+	stops []func()
+}
+
+func (s *serverT) Cleanup(f func()) { s.stops = append(s.stops, f) }
+
+func (s *serverT) stopAll() {
+	for i := len(s.stops) - 1; i >= 0; i-- {
+		s.stops[i]()
+	}
+}
+
+// sharedFor は共有の container を返す。まだ無ければ起こす。起こせなければ t.Fatal で落ち、
+// その呼びで起こした container は止める。
+func sharedFor(t testing.TB, ctx context.Context) *sharedServer {
+	t.Helper()
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
+	if shared.server != nil {
+		return shared.server
+	}
+
+	st := &serverT{TB: t}
+	kept := false
+	defer func() {
+		if !kept {
+			st.stopAll()
+		}
+	}()
+	// 止めの失敗は試験の後に起こるので、t でなく log へ書く。
+	h := startReady(st, ctx, mysqlRestartPolicy(), containerStarter(log.Printf), func(*mysqlHandle) {})
+
+	cfg, err := mysql.ParseDSN(h.dsn)
+	if err != nil {
+		t.Fatalf("repotest: 接続文字列を読めない: %v", err)
+	}
+	cfg.User = rootUser
+	admin, err := sql.Open("mysql", cfg.FormatDSN())
+	if err != nil {
+		t.Fatalf("repotest: sql.Open: %v", err)
+	}
+	shared.server = &sharedServer{dsn: h.dsn, admin: admin, stop: func() {
+		_ = admin.Close()
+		st.stopAll()
+	}}
+	kept = true
+	return shared.server
+}
+
+// newDatabase は共有の container に database を 1 つ作り、dbUser の権をその database にだけ渡して、
+// それを指す DSN を返す。
+func newDatabase(t testing.TB, ctx context.Context, s *sharedServer) string {
+	t.Helper()
+	shared.mu.Lock()
+	shared.databases++
+	n := shared.databases
+	shared.mu.Unlock()
+
+	name := fmt.Sprintf("%s_%d", dbName, n)
+	// GRANT の database 名の _ は任意の 1 文字に当たるので、字として読ませる。
+	grantName := strings.ReplaceAll(name, "_", `\_`)
+	for _, q := range []string{
+		"CREATE DATABASE `" + name + "`",
+		"GRANT ALL PRIVILEGES ON `" + grantName + "`.* TO '" + dbUser + "'@'%'",
+	} {
+		if _, err := s.admin.ExecContext(ctx, q); err != nil {
+			t.Fatalf("repotest: database %s を作れない: %v", name, err)
+		}
+	}
+
+	cfg, err := mysql.ParseDSN(s.dsn)
+	if err != nil {
+		t.Fatalf("repotest: 接続文字列を読めない: %v", err)
+	}
+	cfg.DBName = name
+	return cfg.FormatDSN()
+}
+
+// Main は試験を走らせてから共有の container を止め、終了の値を返す。StartMySQL を使う package の
+// TestMain から呼ぶ。呼ばない package と、途中で落ちた実行の container は、testcontainers の reaper が消す。
+func Main(m *testing.M) int {
+	code := m.Run()
+	stopShared()
+	return code
+}
+
+// stopShared は共有の container があれば、database の数と接続の数の山を 1 行書いて止める。
+func stopShared() {
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
+	s := shared.server
+	if s == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var name string
+	var used, limit int
+	if err := s.admin.QueryRowContext(ctx, "SHOW GLOBAL STATUS LIKE 'Max_used_connections'").Scan(&name, &used); err != nil {
+		log.Printf("repotest: Max_used_connections を読めない: %v", err)
+	} else if err := s.admin.QueryRowContext(ctx, "SELECT @@GLOBAL.max_connections").Scan(&limit); err != nil {
+		log.Printf("repotest: max_connections を読めない: %v", err)
+	} else {
+		log.Printf("repotest: shared MySQL: databases=%d Max_used_connections=%d max_connections=%d", shared.databases, used, limit)
+	}
+	s.stop()
+	shared.server = nil
+}
+
+// openPool は試験用の MySQL への接続の池を開く。
+func openPool(dsn string) (*sql.DB, error) {
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		return nil, err
+	}
+	// 使い終わった接続を閉じずに持ち、次の呼びで使い回す。閉じた接続はこの機械の port を TIME_WAIT で塞ぎ、
+	// 手元の Docker Desktop が同じ port を次の container の公開に割り当てると、その container は接続を受けない。
+	// 値は、並びの試験が開く接続の上限の最大(40)より大きくする。同時に開く本数の上限は各試験が決め、ここでは変わらない。
+	db.SetMaxIdleConns(64)
+	return db, nil
 }
 
 // restartPolicy は起こし直しの決まり。試験が短い時間を渡せるように値で持つ。
@@ -125,13 +289,13 @@ type mysqlHandle struct {
 
 // containerStarter は、MySQL の container を 1 つ起こして接続を開く(待ちは含まぬ)関数を返す。
 // 失敗しても止める container があれば、手(stop 付き)を error と一緒に返す。
-func containerStarter(t testing.TB) func(context.Context) (*mysqlHandle, error) {
+func containerStarter(logf func(string, ...any)) func(context.Context) (*mysqlHandle, error) {
 	return func(ctx context.Context) (*mysqlHandle, error) {
-		return startContainer(t, ctx)
+		return startContainer(ctx, logf)
 	}
 }
 
-func startContainer(t testing.TB, ctx context.Context) (*mysqlHandle, error) {
+func startContainer(ctx context.Context, logf func(string, ...any)) (*mysqlHandle, error) {
 	ctr, err := tcmysql.Run(ctx, mysqlImage,
 		tcmysql.WithDatabase(dbName),
 		tcmysql.WithUsername(dbUser),
@@ -157,7 +321,7 @@ func startContainer(t testing.TB, ctx context.Context) (*mysqlHandle, error) {
 			stopCtx, stop := context.WithTimeout(context.Background(), time.Minute)
 			defer stop()
 			if err := testcontainers.TerminateContainer(ctr, testcontainers.StopContext(stopCtx)); err != nil {
-				t.Logf("repotest: コンテナの停止に失敗: %v", err)
+				logf("repotest: コンテナの停止に失敗: %v", err)
 			}
 		}
 	}
@@ -171,7 +335,7 @@ func startContainer(t testing.TB, ctx context.Context) (*mysqlHandle, error) {
 	}
 	h.dsn = dsn
 
-	db, err := sql.Open("mysql", dsn)
+	db, err := openPool(dsn)
 	if err != nil {
 		return h, fmt.Errorf("repotest: sql.Open: %w", err)
 	}
@@ -288,7 +452,7 @@ func migrateUp(t testing.TB, dsn string) {
 	}
 }
 
-// Reset は5表を空にし、AUTO_INCREMENT も戻す。同じコンテナを使い回す試験の各場面の前に呼ぶ。
+// Reset は5表を空にし、AUTO_INCREMENT も戻す。同じ database を使い回す試験の各場面の前に呼ぶ。
 // schema_migrations には触れない。
 func Reset(t testing.TB, db *sql.DB) {
 	t.Helper()
