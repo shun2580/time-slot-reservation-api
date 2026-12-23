@@ -21,7 +21,7 @@ const (
 )
 
 // ReservationRepository は reservations 表と reservation_histories 表への永続化を担う。
-// トランザクションの中(*sql.Tx)で使い、枠の行のロックの後にだけ呼ばれる(どのメソッドも LockedSlot を受ける)。
+// トランザクションの中(*sql.Tx)で使う。SlotOfOwnReservation を除くメソッドは LockedSlot を受け、枠の行のロックの後にだけ呼ばれる。
 type ReservationRepository struct {
 	db DBTX
 }
@@ -52,6 +52,55 @@ func (r *ReservationRepository) FindByUser(ctx context.Context, s usecase.Locked
 		return entity.Reservation{}, false, fmt.Errorf("reservations の取得に失敗: %w", err)
 	}
 	return res, true, nil
+}
+
+// SlotOfOwnReservation は、userID の予約 reservationPublicID の枠の public_id を返す。
+// FOR UPDATE も FOR SHARE も付けない普通の読み(READ COMMITTED では行のロックを取らない)。
+func (r *ReservationRepository) SlotOfOwnReservation(ctx context.Context, userID int64, reservationPublicID string) (string, bool, error) {
+	var slotPublicID string
+	err := r.db.QueryRowContext(ctx,
+		`SELECT s.public_id FROM reservations r JOIN slots s ON s.id = r.slot_id WHERE r.public_id = ? AND r.user_id = ?`,
+		reservationPublicID, userID).Scan(&slotPublicID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("予約の枠の取得に失敗: %w", err)
+	}
+	return slotPublicID, true, nil
+}
+
+// FindByPublicID は、ロックした枠 s にある userID の予約の行を返す。
+func (r *ReservationRepository) FindByPublicID(ctx context.Context, s usecase.LockedSlot, userID int64, reservationPublicID string) (entity.Reservation, bool, error) {
+	res, err := scanReservation(r.db.QueryRowContext(ctx,
+		`SELECT `+reservationColumns+` FROM reservations WHERE public_id = ? AND slot_id = ? AND user_id = ?`,
+		reservationPublicID, s.Slot.ID, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return entity.Reservation{}, false, nil
+	}
+	if err != nil {
+		return entity.Reservation{}, false, fmt.Errorf("reservations の取得に失敗: %w", err)
+	}
+	return res, true, nil
+}
+
+// CancelByUser は、有効な予約の行を本人取消にする。slot_id と user_id は変えない。
+// ロックした枠の有効な行がちょうど 1 つ変わらなければ誤りにする。
+func (r *ReservationRepository) CancelByUser(ctx context.Context, s usecase.LockedSlot, res entity.Reservation, at time.Time) error {
+	out, err := r.db.ExecContext(ctx,
+		`UPDATE reservations SET status = 'cancelled_by_user', updated_at = ? WHERE id = ? AND slot_id = ? AND status = 'active'`,
+		at, res.ID, s.Slot.ID)
+	if err != nil {
+		return fmt.Errorf("reservations の更新に失敗: %w", err)
+	}
+	n, err := out.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("reservations の更新の行数を得られない: %w", err)
+	}
+	if n != 1 {
+		return fmt.Errorf("reservations: 予約 %d はロックした枠 %d の有効な行でない(変わった行 %d)", res.ID, s.Slot.ID, n)
+	}
+	return nil
 }
 
 // CountActive は、枠の有効な予約の数(remainingSelect と同じ意味: status = 'active')。

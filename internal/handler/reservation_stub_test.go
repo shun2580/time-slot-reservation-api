@@ -8,7 +8,6 @@ import (
 var reservationStubRoutes = []struct{ method, path string }{
 	{http.MethodGet, "/reservations"},
 	{http.MethodGet, "/reservations/abc"},
-	{http.MethodPost, "/reservations/abc/cancel"},
 	{http.MethodGet, "/slots/abc/reservations"},
 }
 
