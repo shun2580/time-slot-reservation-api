@@ -1,0 +1,43 @@
+# 開発用の Swagger UI(docker-compose.yml の swagger-ui)の nginx の雛形。読むのは開発用の compose だけ。
+# image の同じ名の雛形を置き換える。画面と API を同じ origin で出し、API に CORS を足さずに呼べるようにする。
+# image の cors.conf は include しない(CORS のヘッダは出さない)。Authorization ヘッダは足さず、替えず、記録しない。
+server {
+    listen            ${PORT};
+    server_name       localhost;
+    server_tokens     off;
+
+    add_header 'X-Frame-Options' 'DENY' always;
+    add_header 'Content-Security-Policy' "frame-ancestors 'none'" always;
+
+    # 本文の大きさの上限は API が持つ(nginx の上限で、API と違う形の誤りを返さない)。
+    client_max_body_size 0;
+
+    # 中継の行き先は api:8080 だけ。名前は Docker の DNS で引く。
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $api_upstream http://api:8080;
+
+    # 画面の静的ファイル。画面に無いパスは全て API へ送る(誤りの形が API の決まりのままになる)。
+    location / {
+        root   /usr/share/nginx/html;
+        index  index.html;
+        expires -1;
+        try_files $uri $uri/ @api;
+    }
+
+    location @api {
+        proxy_pass $api_upstream;
+    }
+
+    # 正本 api/openapi.yaml は変えず、配る写しの呼び先だけを同じ origin にする。
+    location = /openapi.yaml {
+        alias /app/openapi.yaml;
+        types { }
+        default_type text/yaml;
+        charset utf-8;
+        charset_types text/yaml;
+        sub_filter_types text/yaml;
+        sub_filter 'url: http://localhost:8080' 'url: /';
+        sub_filter_once on;
+        expires -1;
+    }
+}

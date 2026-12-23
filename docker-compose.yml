@@ -1,4 +1,4 @@
-# 開発用の Docker Compose(api / mysql / keycloak / migrate / sender / mailpit)。
+# 開発用の Docker Compose(api / mysql / keycloak / migrate / sender / mailpit / swagger-ui)。
 # 値は .env から受ける(.env.example をコピーして作る。.env は追跡外)。
 # 画像の版は固定している。上げるときは、タグの実在を確かめてから書き換えること。
 name: time-slot-reservation-api
@@ -154,6 +154,32 @@ services:
     # 開発用の受け皿。SMTP の口も画面の口もホストへは出さない。届いたメールは `docker compose exec mailpit wget -qO- http://127.0.0.1:8025/api/v1/messages` で見る。
     image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     user: "65534:65534" # root で動かさない
+
+  swagger-ui:
+    # API を呼ぶ開発用の画面。画面と API を同じ origin で出す(docker/swagger-ui/default.conf.template)。
+    image: swaggerapi/swagger-ui:v5.36.0@sha256:a6c9dae9b7bf7aa691ad8cf76574d0a9c3c8ce6e0d3946d6bb55acc36f24c4e5
+    user: "101:101" # image の既定は root。nginx の利用者で動かす
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      SWAGGER_JSON: /app/openapi.yaml
+      # 定義を外の検証サービス(validator.swagger.io)へ送らない。
+      VALIDATOR_URL: "none"
+      # 別の定義の番地を入れる欄(画面の上の帯)を出さない。
+      LAYOUT: BaseLayout
+    volumes:
+      - ./api/openapi.yaml:/app/openapi.yaml:ro
+      - ./docker/swagger-ui/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    ports:
+      - "127.0.0.1:8082:8080"
+    healthcheck:
+      # 配る定義の呼び先が `/` に書き替わっていなければ失敗する(正本の字が替わった時に気づくため)。
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/openapi.yaml | grep -qx '  - url: /'"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
 
 volumes:
   mysql-data:

@@ -70,12 +70,13 @@ curl http://localhost:8080/healthz
 
 `/healthz` のほかの呼びにはトークンが要る。Keycloak からトークンを取って API を呼ぶ例は [`http/slots.http`](http/slots.http) にある(VS Code の REST Client 拡張用。使い方はファイルの先頭。枠を作る例の日時は、送る時点より後の日時に書き換える)。開発用の利用者は `user1` と `user2`、管理者は `admin1` で、パスワードは `.env` の `SLOTRES_` で始まる値。
 
-開く口は次の 3 つで、どれも `127.0.0.1` だけに開く。
+開く口は次の 4 つで、どれも `127.0.0.1` だけに開く。
 
 | 口 | 中身 |
 |---|---|
 | `http://localhost:8080` | API |
 | `http://localhost:8081` | Keycloak の管理画面(`.env` の `KC_BOOTSTRAP_ADMIN_` で始まる値でログインする) |
+| `http://localhost:8082` | API を呼ぶ画面(Swagger UI)。画面からの API の呼びも、この口が中継する |
 | `127.0.0.1:3307` | MySQL(手元の DB クライアント用) |
 
 送信処理(`sender`)と、開発用のメールの受け皿(`mailpit`)も起動する。受け皿は、画面の口も SMTP の口もホストへは出さない。届いたメールは次で見る。送信処理は、通知待ちの行があると、宛先のメールアドレスを Keycloak の管理 API から取って送る。
@@ -90,6 +91,21 @@ docker compose exec mailpit wget -qO- http://127.0.0.1:8025/api/v1/messages
 docker compose down      # コンテナを消す。DB の中身は残る
 docker compose down -v   # DB の中身も消す
 ```
+
+### ブラウザから API を呼ぶ(Swagger UI)
+
+1. 利用者のトークンを取る。リポジトリの直下で次を打つと、パスワードは `.env` から読まれる。応答の `access_token` の値がトークン。
+
+   ```sh
+   curl -s http://localhost:8081/realms/slotres/protocol/openid-connect/token \
+     -d grant_type=password -d client_id=slot-api-client -d username=user1 \
+     --data-urlencode "password=$(sed -n 's/^SLOTRES_USER1_PASSWORD=//p' .env)"
+   ```
+
+2. <http://localhost:8082/> を開き、「Authorize」を押してトークンの値を貼る(先頭の `Bearer` は付けない)。
+3. 呼びたい操作を開き、「Try it out」、「Execute」の順に押す。
+
+画面と API は同じ口(8082)から出るので、API に CORS は足していない。実行した後の「Curl」の欄にはトークンがそのまま出るので、画面の写しを人に渡す時はその欄を写さない。トークンは 300 秒で切れる。401 が出たら取り直す。
 
 ## 環境変数
 
