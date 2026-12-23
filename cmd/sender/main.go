@@ -16,6 +16,7 @@ import (
 	"github.com/go-sql-driver/mysql"
 
 	"github.com/shun2580/time-slot-reservation-api/internal/config"
+	"github.com/shun2580/time-slot-reservation-api/internal/keycloak"
 	"github.com/shun2580/time-slot-reservation-api/internal/mail"
 	"github.com/shun2580/time-slot-reservation-api/internal/repository"
 	"github.com/shun2580/time-slot-reservation-api/internal/usecase"
@@ -49,20 +50,21 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 	}
 	defer db.Close()
 
-	// 宛先を得る口(Keycloak)はまだ無い。無い間は行を確保しない。
-	var recipients usecase.RecipientResolver
-	if recipients == nil {
-		logger.Warn("宛先を得る口が無いため、通知は送らない(行は「待ち」のまま残る)")
-	}
-	sender := usecase.NewNotificationSender(
-		repository.NewNotificationRepository(db), recipients,
-		mail.NewSMTPMailer(cfg.SMTPAddr, cfg.MailFrom),
-		usecase.SystemClock{}, logger)
+	sender := newSender(cfg, repository.NewNotificationRepository(db), logger)
 
 	logger.Info("送信処理を起動した", "config", cfg)
 	loop(ctx, sender.RunOnce, roundInterval, logger)
 	logger.Info("送信処理を停止した")
 	return nil
+}
+
+// newSender は、設定どおりの宛先の口(Keycloak)と SMTP の口を持つ送信処理を組み立てる。
+func newSender(cfg config.Sender, store usecase.NotificationStore, logger *slog.Logger) *usecase.NotificationSender {
+	return usecase.NewNotificationSender(
+		store,
+		keycloak.NewRecipientResolver(cfg.KeycloakBaseURL, cfg.KeycloakRealm, cfg.KeycloakClientID, cfg.KeycloakClientSecret),
+		mail.NewSMTPMailer(cfg.SMTPAddr, cfg.MailFrom),
+		usecase.SystemClock{}, logger)
 }
 
 // loop は、round をすぐに 1 回、その後は interval ごとに呼ぶ。round が失敗しても続け、ctx が終わったら戻る。
