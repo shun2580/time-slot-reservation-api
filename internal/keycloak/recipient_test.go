@@ -199,6 +199,7 @@ func TestRecipientResolver_OtherFailuresAreNotNoRecipient(t *testing.T) {
 			w.Header().Set("Content-Length", "1000")
 			_, _ = io.Copy(w, strings.NewReader(okUser))
 		}},
+		"user の返事の前に切れる": {user: func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
