@@ -69,19 +69,19 @@
 | 列 | 型 | 制約 | 説明 |
 |---|---|---|---|
 | id | BIGINT | PK | |
-| kind | VARCHAR | NOT NULL | 通知の種類(例:代理取消) |
+| kind | VARCHAR(50) | NOT NULL, CHECK | 通知の種類。cancelled_by_admin(代理取消)だけ |
 | recipient_user_id | BIGINT | NOT NULL, FK → users.id | 宛先。アドレスは送信時に Keycloak から取得 |
 | reservation_id | BIGINT | NOT NULL, FK → reservations.id | 本文は送信時に組み立てる |
 | status | VARCHAR(20) | NOT NULL, CHECK | pending / sending / sent / failed |
 | attempt_count | INT | NOT NULL | 試行回数(初回を含む。最大4) |
 | next_attempt_at | DATETIME | NOT NULL | 次に送る時刻 |
 | locked_at | DATETIME | NULL | 送信中にした時刻。10分以上経った行を止まったと見なす |
-| last_error_kind | VARCHAR(50) | NULL | 最後の失敗の種類(例:SMTPの一時エラー、Keycloakに接続できない)。エラー文は保存しない |
+| last_error_kind | VARCHAR(50) | NULL | 最後の失敗の種類。recipient_unavailable(Keycloak から宛先を取得できない。時間切れを含む)/ recipient_not_found(利用者、または使えるメールアドレスが無い)/ smtp_connect(メールサーバーに TCP で接続できない。時間切れを含む)/ smtp_temporary(一時エラーの応答)/ smtp_permanent(恒久エラーの応答)/ timeout(メールサーバーに接続した後、本文を送り終える前の時間切れ・切断・読めない応答)/ delivery_unknown(本文を送り終えた後、応答を得られなかった)/ stalled(停止の検知)。エラー文は保存しない |
 | created_at | DATETIME | NOT NULL | |
 | updated_at | DATETIME | NOT NULL | |
 
 - インデックス案:(status, next_attempt_at) 送信対象を拾うため/(status, locked_at) 止まった行を見つけるため
-- 失敗の詳しい内容はログに出し、メールアドレスは伏せる(SMTP のエラー文にはメールアドレスが含まれることがあるため)
+- 失敗の詳しい内容はログに出し、メールアドレスは伏せる。メールサーバーや Keycloak が返した文は出さない(SMTP のエラー文にはメールアドレスが含まれることがあるため)
 
 ## 未決
 - なし
