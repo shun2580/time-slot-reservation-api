@@ -97,6 +97,10 @@ Authorization: Bearer {{adminToken.response.body.access_token}}
 POST {{host}}/reservations/{{createReservation.response.body.id}}/cancel
 Authorization: Bearer {{userToken.response.body.access_token}}
 
+### 9f. 予約の代理取消(管理者・204)。利用者にメールで通知する。9e と 9f はどちらか一方を送る(取消済みの予約の取消は 422)
+POST {{host}}/reservations/{{createReservation.response.body.id}}/cancel
+Authorization: Bearer {{adminToken.response.body.access_token}}
+
 ### 10. 枠を閉じる(管理者・204)
 POST {{host}}/slots/{{createSlot.response.body.id}}/close
 Authorization: Bearer {{adminToken.response.body.access_token}}

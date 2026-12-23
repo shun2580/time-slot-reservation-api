@@ -33,6 +33,7 @@ services:
   migrate:
     # golang-migrate の一回限りのコンテナ。mysql が healthy になってから migrations/ を当てて終わる。
     image: migrate/migrate:v4.20.1@sha256:76cc2074cb6642631f34a898ced71e6aeaa6b1a4d78c4daa743275a22e0c5be7
+    user: "65534:65534" # root で動かさない
     depends_on:
       mysql:
         condition: service_healthy
