@@ -22,9 +22,17 @@ type ReservationView struct {
 	Slot        entity.Slot
 }
 
-// ReservationTx は、トランザクションの中で使う予約の操作。どれも LockedSlot を受けるので、
-// 枠の行のロックより前に予約の行を読み書きすることはできない。
+// ReservationTx は、トランザクションの中で使う予約の操作。SlotOfOwnReservation を除き、どれも LockedSlot を受けるので、
+// 枠の行のロックより前に予約の行の状態を読んだり、行を書いたりすることはできない。
 type ReservationTx interface {
+	// SlotOfOwnReservation は、userID の予約 reservationPublicID の枠の public_id を返す。無ければ(他人の予約を含む)ok=false。
+	// 取消は予約の id から入るので、この 1 つだけは枠の行のロックの前に呼ぶ。行のロックを取らない普通の読みで、
+	// 返すのは枠の public_id だけ。判断は、枠の行をロックした後に予約の行を読み直して行う。
+	SlotOfOwnReservation(ctx context.Context, userID int64, reservationPublicID string) (slotPublicID string, ok bool, err error)
+	// FindByPublicID は、ロックした枠 s にある userID の予約 reservationPublicID の行を返す。無ければ ok=false。
+	FindByPublicID(ctx context.Context, s LockedSlot, userID int64, reservationPublicID string) (r entity.Reservation, ok bool, err error)
+	// CancelByUser は、有効な予約の行を本人取消にし、updated_at を at にする。ロックした枠の有効な行でなければ誤りにする。
+	CancelByUser(ctx context.Context, s LockedSlot, r entity.Reservation, at time.Time) error
 	// FindByUser は、枠の中の userID の予約の行(取消済みを含む)を返す。無ければ ok=false。
 	FindByUser(ctx context.Context, s LockedSlot, userID int64) (r entity.Reservation, ok bool, err error)
 	// CountActive は、枠の有効な予約の数を数える。

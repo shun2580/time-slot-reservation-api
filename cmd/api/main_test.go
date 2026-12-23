@@ -324,7 +324,6 @@ func TestBuildRoutes_reservationRoutesAre501Problem(t *testing.T) {
 		{"GET", "/slots/" + id + "/reservations"},
 		{"GET", "/reservations"},
 		{"GET", "/reservations/" + id},
-		{"POST", "/reservations/" + id + "/cancel"},
 	} {
 		rr := serve(h, c.method, c.path)
 		if rr.Code != http.StatusNotImplemented {
