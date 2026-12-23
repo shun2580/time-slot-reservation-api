@@ -49,7 +49,7 @@ const (
 )
 
 // resetTables は Reset が空にする表。FK で参照される側(users・slots)が後になる順に並べる。
-var resetTables = []string{"reservation_histories", "reservations", "slots", "users"}
+var resetTables = []string{"notification_outbox", "reservation_histories", "reservations", "slots", "users"}
 
 // RepoRoot は REPO のルート(go.mod のある場所)を返す。
 // この .go ファイルの位置から解決するので、試験の実行ディレクトリに依らない。
@@ -288,7 +288,7 @@ func migrateUp(t testing.TB, dsn string) {
 	}
 }
 
-// Reset は4表を空にし、AUTO_INCREMENT も戻す。同じコンテナを使い回す試験の各場面の前に呼ぶ。
+// Reset は5表を空にし、AUTO_INCREMENT も戻す。同じコンテナを使い回す試験の各場面の前に呼ぶ。
 // schema_migrations には触れない。
 func Reset(t testing.TB, db *sql.DB) {
 	t.Helper()

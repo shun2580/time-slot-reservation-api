@@ -39,14 +39,11 @@ func TestStartMySQL_Smoke(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
-	// 4表が在り、notification_outbox は無い(第1段階では作らない)。
-	for _, table := range []string{"users", "slots", "reservations", "reservation_histories"} {
+	// 5表が在る。
+	for _, table := range []string{"users", "slots", "reservations", "reservation_histories", "notification_outbox"} {
 		if !tableExists(t, ctx, db, table) {
 			t.Errorf("表 %s が無い", table)
 		}
-	}
-	if tableExists(t, ctx, db, "notification_outbox") {
-		t.Error("notification_outbox が在る(第1段階では作らぬ)")
 	}
 
 	// schema_migrations は最新版で dirty=false。
@@ -142,7 +139,7 @@ func TestMigrations_RoundTrip(t *testing.T) {
 	db, dsn := startMySQL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	tables := []string{"users", "slots", "reservations", "reservation_histories"}
+	tables := []string{"users", "slots", "reservations", "reservation_histories", "notification_outbox"}
 
 	m := newMigrate(t, dsn)
 	defer closeMigrate(t, m)
@@ -210,6 +207,14 @@ func TestSchema_ConstraintsMatchSpec(t *testing.T) {
 			"CONSTRAINT `ck_reservation_histories_from_status` CHECK",
 			"CONSTRAINT `ck_reservation_histories_to_status` CHECK",
 		},
+		"notification_outbox": {
+			"KEY `idx_notification_outbox_status_next` (`status`,`next_attempt_at`)",
+			"KEY `idx_notification_outbox_status_locked` (`status`,`locked_at`)",
+			"CONSTRAINT `fk_notification_outbox_recipient` FOREIGN KEY (`recipient_user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT",
+			"CONSTRAINT `fk_notification_outbox_reservation` FOREIGN KEY (`reservation_id`) REFERENCES `reservations` (`id`) ON DELETE RESTRICT",
+			"CONSTRAINT `ck_notification_outbox_kind` CHECK",
+			"CONSTRAINT `ck_notification_outbox_status` CHECK",
+		},
 	}
 	for table, fragments := range wants {
 		ddl := show(table)
@@ -275,6 +280,12 @@ VALUES ('00000000-0000-4000-8000-000000000004', 't', 0, '2026-02-01 09:00:00', '
 		{"reservation_histories.actor_user_id が存在しない(FK)", errNoReferred,
 			`INSERT INTO reservation_histories (reservation_id, from_status, to_status, actor_user_id, occurred_at)
 VALUES (1, NULL, 'active', 999, ?)`, []any{ts}},
+		{"notification_outbox.status が列挙外(CHECK)", errCheck,
+			`INSERT INTO notification_outbox (kind, recipient_user_id, reservation_id, status, attempt_count, next_attempt_at, created_at, updated_at)
+VALUES ('cancelled_by_admin', 1, 1, 'bogus', 0, ?, ?, ?)`, []any{ts, ts, ts}},
+		{"notification_outbox.kind が列挙外(CHECK)", errCheck,
+			`INSERT INTO notification_outbox (kind, recipient_user_id, reservation_id, status, attempt_count, next_attempt_at, created_at, updated_at)
+VALUES ('bogus', 1, 1, 'pending', 0, ?, ?, ?)`, []any{ts, ts, ts}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
