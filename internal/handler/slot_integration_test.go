@@ -100,7 +100,7 @@ type integEnv struct {
 
 func newIntegEnv(t *testing.T) *integEnv {
 	t.Helper()
-	db := repotest.StartMySQL(t) // Docker が使えぬときは t.Fatal(Skip しない)
+	db := repotest.StartOwnMySQL(t) // SHOW GLOBAL STATUS を読むので専用のコンテナ。Docker が使えぬときは t.Fatal(Skip しない)
 	e := &integEnv{db: db, clock: &integClock{}, users: map[string]int64{}}
 
 	svc := usecase.NewSlotService(repository.NewSlotRepository(db), repository.NewTxManager(db), e.clock, entity.NewPublicID)

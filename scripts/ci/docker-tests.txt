@@ -9,6 +9,7 @@ github.com/shun2580/time-slot-reservation-api/internal/repository/repotest TestM
 github.com/shun2580/time-slot-reservation-api/internal/repository/repotest TestSchema_ConstraintsMatchSpec
 github.com/shun2580/time-slot-reservation-api/internal/repository/repotest TestSchema_ViolationsAreRejected
 github.com/shun2580/time-slot-reservation-api/internal/repository/repotest TestStartMySQL_Smoke
+github.com/shun2580/time-slot-reservation-api/internal/repository/repotest TestStartMySQL_DatabasesAreSeparate
 github.com/shun2580/time-slot-reservation-api/internal/handler TestReservationIntegration
 github.com/shun2580/time-slot-reservation-api/internal/repository TestReservationRepository_Concurrent_Capacity
 github.com/shun2580/time-slot-reservation-api/internal/repository TestReservationRepository_Concurrent_Rebooking

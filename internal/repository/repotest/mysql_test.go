@@ -96,6 +96,53 @@ VALUES (?, 't', 1, ?, ?, ?, 'draft', '2026-01-01 00:00:00', '2026-01-01 00:00:00
 	}
 }
 
+// 同じコンテナの 2 つの database に行を入れ、どちらの接続からも相手の行が見えないことを見る。
+// Docker を要する。
+func TestStartMySQL_DatabasesAreSeparate(t *testing.T) {
+	a := StartMySQL(t)
+	b := StartMySQL(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	one := func(db *sql.DB, query string, args ...any) string {
+		t.Helper()
+		var v string
+		if err := db.QueryRowContext(ctx, query, args...).Scan(&v); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		return v
+	}
+	// 別の database で、server は同じ。同じ server でなければ、下の確かめは何も示さない。
+	if na, nb := one(a, "SELECT DATABASE()"), one(b, "SELECT DATABASE()"); na == nb {
+		t.Fatalf("2 回の呼びの database が同じ: %s", na)
+	}
+	if ua, ub := one(a, "SELECT @@server_uuid"), one(b, "SELECT @@server_uuid"); ua != ub {
+		t.Fatalf("2 回の呼びの server が違う: %s, %s", ua, ub)
+	}
+
+	const insert = "INSERT INTO users (keycloak_sub, created_at, updated_at) VALUES (?, '2026-01-01 00:00:00', '2026-01-01 00:00:00')"
+	for _, c := range []struct {
+		db  *sql.DB
+		sub string
+	}{{a, "only-in-a"}, {b, "only-in-b"}} {
+		if _, err := c.db.ExecContext(ctx, insert, c.sub); err != nil {
+			t.Fatalf("%s を入れられない: %v", c.sub, err)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		db   *sql.DB
+		sub  string
+	}{{"a", a, "only-in-a"}, {"b", b, "only-in-b"}} {
+		if got := one(c.db, "SELECT COUNT(*) FROM users"); got != "1" {
+			t.Errorf("database %s の users の行数 = %s, want 1", c.name, got)
+		}
+		if got := one(c.db, "SELECT keycloak_sub FROM users"); got != c.sub {
+			t.Errorf("database %s の行 = %q, want %q", c.name, got, c.sub)
+		}
+	}
+}
+
 func tableExists(t *testing.T, ctx context.Context, db *sql.DB, table string) bool {
 	t.Helper()
 	var n int
