@@ -47,14 +47,6 @@ func rsvCancelFake(status entity.ReservationStatus) *rsvFake {
 	}
 }
 
-func TestCancel_AdminIsForbiddenBeforeAnyDBCall(t *testing.T) {
-	f := rsvCancelFake(entity.ReservationActive)
-	err := rsvService(f, rsvNow).Cancel(context.Background(), usecase.Actor{UserID: rsvUser.UserID, IsAdmin: true}, rsvOwnID)
-	if !errors.Is(err, usecase.ErrForbidden) || len(f.calls) != 0 {
-		t.Fatalf("err=%v calls=%v, want ErrForbidden and no DB call", err, f.calls)
-	}
-}
-
 func TestCancel_SlotLockComesBeforeTheReReadAndWritesHistory(t *testing.T) {
 	f := rsvCancelFake(entity.ReservationActive)
 	if err := rsvService(f, rsvNow).Cancel(context.Background(), rsvUser, rsvOwnID); err != nil {

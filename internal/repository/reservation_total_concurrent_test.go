@@ -12,6 +12,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -100,6 +101,49 @@ func TestReservationRepository_Concurrent_Mixed(t *testing.T) {
 			want := dbCount{rows: 1, active: active, histories: 1 + cancels.ok + reserves.ok}
 			if c != want || (active == 1) != (status == string(entity.ReservationActive)) || e.remaining(t, s.PublicID) != 5-active {
 				t.Fatalf("周 %d: DB の数 %+v・状態 %s・残席 %d, want %+v", round, c, status, e.remaining(t, s.PublicID), want)
+			}
+			e.checkHistory(t, s.ID)
+		}
+	})
+
+	t.Run("満席 5 の枠で、代理取消 2 本と本人取消 2 本と新規 10 本", func(t *testing.T) {
+		e.reset(t, 15) // 0〜4: 予約を持つ人・5〜14: 初めて
+		admin := e.admin(t)
+		for round := range rsvRounds {
+			s := e.publishedSlot(t, 5)
+			ids := make([]string, 5)
+			for i := range ids {
+				ids[i] = e.reserve(t, e.users[i], s.PublicID)
+			}
+			cancels, reserves := &tally{}, &tally{}
+			var cancelled atomic.Int32
+			fireTogether(14, func(i int) error {
+				if i < 4 { // 0〜1: 管理者の代理取消・2〜3: 持ち主の本人取消
+					defer cancelled.Add(1)
+					who := admin
+					if i >= 2 {
+						who = e.users[i]
+					}
+					cancels.add(e.res.Cancel(ctx, who, ids[i]))
+					return nil
+				}
+				// 断られても、4 本の取消が返った後に始めた呼びの結果が出るまで呼び直す。
+				for {
+					last := cancelled.Load() == 4
+					_, err := e.res.Reserve(ctx, e.users[1+i], s.PublicID)
+					if last || !usecase.IsBusiness(err, usecase.CodeCapacityExceeded) {
+						reserves.add(err)
+						return nil
+					}
+				}
+			})
+			if cancels.ok != 4 || cancels.failed() != 0 {
+				t.Fatalf("周 %d: 取消の成功 %d・失敗 %v %v, want 4・0", round, cancels.ok, cancels.codes, cancels.other)
+			}
+			expectTally(t, reserves, 4, usecase.CodeCapacityExceeded, 6)
+			c, n := e.count(t, s.ID), e.notifications(t, s.ID)
+			if c != (dbCount{rows: 9, active: 5, histories: 13}) || n != 2 || e.remaining(t, s.PublicID) != 0 {
+				t.Fatalf("周 %d: DB の数 %+v・通知待ち %d・残席 %d, want 行 9・有効 5・履歴 13・通知待ち 2・残席 0", round, c, n, e.remaining(t, s.PublicID))
 			}
 			e.checkHistory(t, s.ID)
 		}

@@ -161,15 +161,13 @@ func TestReservationCancelIntegration(t *testing.T) {
 		unchanged(t, s, id, "active", 3, 1)
 	})
 
-	t.Run("他人の予約と無い予約は 404・管理者は 403・代理取消された予約は 422。どれも何も書かない", func(t *testing.T) {
+	t.Run("他人の予約と無い予約は 404・代理取消された予約は 422。どれも何も書かない", func(t *testing.T) {
 		scene(t)
 		s, id := reserved(t)
 		rr, body := cancel(id, "bob", "user")
 		wantProblem(t, rr, body, http.StatusNotFound, "about:blank")
 		rr, body = cancel("00000000-0000-4000-8000-000000000000", "alice", "user")
 		wantProblem(t, rr, body, http.StatusNotFound, "about:blank")
-		rr, body = cancel(id, "root", "admin")
-		wantProblem(t, rr, body, http.StatusForbidden, "about:blank")
 		unchanged(t, s, id, "active", 1, 1)
 
 		if _, err := db.Exec(`UPDATE reservations SET status = 'cancelled_by_admin' WHERE public_id = ?`, id); err != nil {

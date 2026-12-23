@@ -20,8 +20,9 @@ const (
 	mysqlErrDeadlock       = 1213 // デッドロックで中断された
 )
 
-// ReservationRepository は reservations 表と reservation_histories 表への永続化を担う。
-// トランザクションの中(*sql.Tx)で使う。SlotOfOwnReservation を除くメソッドは LockedSlot を受け、枠の行のロックの後にだけ呼ばれる。
+// ReservationRepository は reservations 表と reservation_histories 表への永続化と、代理取消が同じトランザクションで書く
+// notification_outbox の 1 行を担う。トランザクションの中(*sql.Tx)で使う。取消が枠を見つける読み(SlotOfOwnReservation と
+// SlotOfReservation)を除くメソッドは LockedSlot を受け、枠の行のロックの後にだけ呼ばれる。
 type ReservationRepository struct {
 	db DBTX
 }
@@ -163,6 +164,75 @@ SELECT id, ?, ?, ?, ? FROM reservations WHERE id = ? AND slot_id = ?`,
 	}
 	if n != 1 {
 		return fmt.Errorf("reservation_histories: 予約 %d はロックした枠 %d の行でない(入った行 %d)", h.ReservationID, s.Slot.ID, n)
+	}
+	return nil
+}
+
+// SlotOfReservation は、持ち主を問わず予約 reservationPublicID の枠の public_id を返す。
+// FOR UPDATE も FOR SHARE も付けない普通の読み。
+func (r *ReservationRepository) SlotOfReservation(ctx context.Context, reservationPublicID string) (string, bool, error) {
+	var slotPublicID string
+	err := r.db.QueryRowContext(ctx,
+		`SELECT s.public_id FROM reservations r JOIN slots s ON s.id = r.slot_id WHERE r.public_id = ?`,
+		reservationPublicID).Scan(&slotPublicID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("予約の枠の取得に失敗: %w", err)
+	}
+	return slotPublicID, true, nil
+}
+
+// FindInSlot は、ロックした枠 s にある予約の行を、持ち主を問わず返す。
+func (r *ReservationRepository) FindInSlot(ctx context.Context, s usecase.LockedSlot, reservationPublicID string) (entity.Reservation, bool, error) {
+	res, err := scanReservation(r.db.QueryRowContext(ctx,
+		`SELECT `+reservationColumns+` FROM reservations WHERE public_id = ? AND slot_id = ?`,
+		reservationPublicID, s.Slot.ID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return entity.Reservation{}, false, nil
+	}
+	if err != nil {
+		return entity.Reservation{}, false, fmt.Errorf("reservations の取得に失敗: %w", err)
+	}
+	return res, true, nil
+}
+
+// CancelByAdmin は、有効な予約の行を代理取消にする。slot_id と user_id は変えない。
+// ロックした枠の有効な行がちょうど 1 つ変わらなければ誤りにする。
+func (r *ReservationRepository) CancelByAdmin(ctx context.Context, s usecase.LockedSlot, res entity.Reservation, at time.Time) error {
+	out, err := r.db.ExecContext(ctx,
+		`UPDATE reservations SET status = 'cancelled_by_admin', updated_at = ? WHERE id = ? AND slot_id = ? AND status = 'active'`,
+		at, res.ID, s.Slot.ID)
+	if err != nil {
+		return fmt.Errorf("reservations の更新に失敗: %w", err)
+	}
+	n, err := out.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("reservations の更新の行数を得られない: %w", err)
+	}
+	if n != 1 {
+		return fmt.Errorf("reservations: 予約 %d はロックした枠 %d の有効な行でない(変わった行 %d)", res.ID, s.Slot.ID, n)
+	}
+	return nil
+}
+
+// AddCancelNotification は代理取消の通知待ちを 1 行足す。宛先は予約の行の利用者(予約の行を id と slot_id で引いて入れ、
+// 入った行がちょうど 1 でなければ、何も足さずに誤りを返す)。
+func (r *ReservationRepository) AddCancelNotification(ctx context.Context, s usecase.LockedSlot, reservationID int64, at time.Time) error {
+	res, err := r.db.ExecContext(ctx,
+		`INSERT INTO notification_outbox (kind, recipient_user_id, reservation_id, status, attempt_count, next_attempt_at, created_at, updated_at)
+SELECT ?, user_id, id, ?, 0, ?, ?, ? FROM reservations WHERE id = ? AND slot_id = ?`,
+		string(entity.NotificationCancelledByAdmin), string(entity.NotificationPending), at, at, at, reservationID, s.Slot.ID)
+	if err != nil {
+		return fmt.Errorf("notification_outbox への挿入に失敗: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("notification_outbox の挿入の行数を得られない: %w", err)
+	}
+	if n != 1 {
+		return fmt.Errorf("notification_outbox: 予約 %d はロックした枠 %d の行でない(入った行 %d)", reservationID, s.Slot.ID, n)
 	}
 	return nil
 }
