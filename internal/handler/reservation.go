@@ -79,15 +79,11 @@ func (h *ReservationHandler) Create(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, toReservationResponse(out))
 }
 
-// Cancel は POST /reservations/{id}/cancel の利用者の側(本人取消)。成功は 204 で本文なし。
-// 管理者は 403(代理取消は第2段階。DB を引く前)、{id} が UUID でなければ 404。
+// Cancel は POST /reservations/{id}/cancel。利用者が呼ぶと本人取消、管理者が呼ぶと代理取消(分けるのは usecase)。
+// 成功は 204 で本文なし。{id} が UUID でなければ 404。
 func (h *ReservationHandler) Cancel(w http.ResponseWriter, r *http.Request) {
 	actor, ok := actorFrom(w, r)
 	if !ok {
-		return
-	}
-	if actor.IsAdmin {
-		writeError(w, r, usecase.ErrForbidden)
 		return
 	}
 	id, ok := entity.ParsePublicID(r.PathValue("id"))

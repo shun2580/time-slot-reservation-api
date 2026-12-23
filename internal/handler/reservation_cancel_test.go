@@ -27,15 +27,14 @@ func TestReservationCancel_204WithNoBody(t *testing.T) {
 	}
 }
 
-func TestReservationCancel_AdminIs403AndBadIDIs404BeforeTheUsecase(t *testing.T) {
+func TestReservationCancel_BadIDIs404AndNoTokenIs401BeforeTheUsecase(t *testing.T) {
 	stub := &rsvStub{}
 	h := rsvRouter(t, stub)
 	for _, c := range []struct {
 		path, role string
 		want       int
 	}{
-		{"/reservations/" + rsvTestReservationID + "/cancel", "admin", http.StatusForbidden},
-		{"/reservations/not-a-uuid/cancel", "admin", http.StatusForbidden}, // 403 は 404 より先(R11)
+		{"/reservations/not-a-uuid/cancel", "admin", http.StatusNotFound},
 		{"/reservations/not-a-uuid/cancel", "user", http.StatusNotFound},
 		{"/reservations/" + rsvTestReservationID + "/cancel", "", http.StatusUnauthorized},
 	} {

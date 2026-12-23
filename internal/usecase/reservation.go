@@ -22,11 +22,12 @@ type ReservationView struct {
 	Slot        entity.Slot
 }
 
-// ReservationTx は、トランザクションの中で使う予約の操作。SlotOfOwnReservation を除き、どれも LockedSlot を受けるので、
-// 枠の行のロックより前に予約の行の状態を読んだり、行を書いたりすることはできない。
+// ReservationTx は、トランザクションの中で使う予約の操作。取消が枠を見つける読み(SlotOfOwnReservation と
+// SlotOfReservation)を除き、どれも LockedSlot を受けるので、枠の行のロックより前に予約の行の状態を読んだり、
+// 行を書いたりすることはできない。
 type ReservationTx interface {
 	// SlotOfOwnReservation は、userID の予約 reservationPublicID の枠の public_id を返す。無ければ(他人の予約を含む)ok=false。
-	// 取消は予約の id から入るので、この 1 つだけは枠の行のロックの前に呼ぶ。行のロックを取らない普通の読みで、
+	// 取消は予約の id から入るので、枠の行のロックの前に呼ぶ。行のロックを取らない普通の読みで、
 	// 返すのは枠の public_id だけ。判断は、枠の行をロックした後に予約の行を読み直して行う。
 	SlotOfOwnReservation(ctx context.Context, userID int64, reservationPublicID string) (slotPublicID string, ok bool, err error)
 	// FindByPublicID は、ロックした枠 s にある userID の予約 reservationPublicID の行を返す。無ければ ok=false。
@@ -43,6 +44,16 @@ type ReservationTx interface {
 	Reactivate(ctx context.Context, s LockedSlot, r entity.Reservation, at time.Time) error
 	// AddHistory は履歴を 1 行足す。h.ReservationID の予約の行が、ロックした枠 s の行でなければ誤りにする。
 	AddHistory(ctx context.Context, s LockedSlot, h ReservationHistory) error
+	// SlotOfReservation は、持ち主を問わず予約 reservationPublicID の枠の public_id を返す(代理取消が使う)。無ければ ok=false。
+	// SlotOfOwnReservation と同じく、行のロックを取らない普通の読みで、返すのは枠の public_id だけ。
+	SlotOfReservation(ctx context.Context, reservationPublicID string) (slotPublicID string, ok bool, err error)
+	// FindInSlot は、ロックした枠 s にある予約 reservationPublicID の行を、持ち主を問わず返す。無ければ ok=false。
+	FindInSlot(ctx context.Context, s LockedSlot, reservationPublicID string) (r entity.Reservation, ok bool, err error)
+	// CancelByAdmin は、有効な予約の行を代理取消にし、updated_at を at にする。ロックした枠の有効な行でなければ誤りにする。
+	CancelByAdmin(ctx context.Context, s LockedSlot, r entity.Reservation, at time.Time) error
+	// AddCancelNotification は、予約 reservationID の利用者あての代理取消の通知待ちを 1 行足す(状態は待ち、試行回数は 0、
+	// 次の送信時刻は at)。予約の行が、ロックした枠 s の行でなければ誤りにする。
+	AddCancelNotification(ctx context.Context, s LockedSlot, reservationID int64, at time.Time) error
 }
 
 // ReservationService は予約と再予約の業務規則を持つ。

@@ -3,7 +3,7 @@ info:
   title: 枠予約API
   version: 0.1.0
   description: |
-    定員制のシェアスペースの時間枠を予約するAPI(第1段階)。
+    定員制のシェアスペースの時間枠を予約するAPI。
 
     - 認証:Keycloak が発行した JWT(Bearer)。管理者かどうかはトークンのロールで判定する
     - 日時:RFC 3339 形式、JST(+09:00)で返す。受け取るときもオフセット付きで受け付ける
@@ -24,8 +24,6 @@ info:
     | /problems/invalid-state-transition | 422 | 状態遷移として許されない操作(下書き以外の公開、公開以外を閉じる、閉じた枠の変更、取消済みの予約の取消など) |
     | /problems/update-not-allowed | 422 | 予約がある枠で、定員の増加と締切の延長以外を変更しようとした |
     | /problems/validation-error | 400 | 入力の誤り |
-
-    第1段階では、管理者が `POST /reservations/{id}/cancel` を呼ぶと 403 を返す(代理取消は第2段階)。
 
 servers:
   - url: http://localhost:8080
@@ -360,15 +358,13 @@ paths:
       summary: 予約の取消
       description: |
         利用者が呼ぶと本人取消(開始の24時間前より前に限る。ちょうど24時間前は不可)。
-        管理者が呼ぶと代理取消(第2段階で実装。第1段階では 403)。
+        管理者が呼ぶと代理取消(利用者へ通知付き)。
         利用者が他人の予約を指定したら 404。
       responses:
         "204":
           description: 取り消した
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
