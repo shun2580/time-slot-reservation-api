@@ -1,0 +1,20 @@
+CREATE TABLE notification_outbox (
+    id                BIGINT      NOT NULL AUTO_INCREMENT,
+    kind              VARCHAR(50) NOT NULL,
+    recipient_user_id BIGINT      NOT NULL,
+    reservation_id    BIGINT      NOT NULL,
+    status            VARCHAR(20) NOT NULL,
+    attempt_count     INT         NOT NULL,
+    next_attempt_at   DATETIME    NOT NULL,
+    locked_at         DATETIME    NULL,
+    last_error_kind   VARCHAR(50) NULL,
+    created_at        DATETIME    NOT NULL,
+    updated_at        DATETIME    NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_notification_outbox_recipient FOREIGN KEY (recipient_user_id) REFERENCES users (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_notification_outbox_reservation FOREIGN KEY (reservation_id) REFERENCES reservations (id) ON DELETE RESTRICT,
+    CONSTRAINT ck_notification_outbox_kind CHECK (kind IN ('cancelled_by_admin')),
+    CONSTRAINT ck_notification_outbox_status CHECK (status IN ('pending', 'sending', 'sent', 'failed')),
+    INDEX idx_notification_outbox_status_next (status, next_attempt_at),
+    INDEX idx_notification_outbox_status_locked (status, locked_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

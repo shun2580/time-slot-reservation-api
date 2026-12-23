@@ -1,4 +1,4 @@
-# 開発用の Docker Compose(第1段階: api / mysql / keycloak / migrate)。
+# 開発用の Docker Compose(api / mysql / keycloak / migrate / sender / mailpit)。
 # 値は .env から受ける(.env.example をコピーして作る。.env は追跡外)。
 # 画像の版は固定している。上げるときは、タグの実在を確かめてから書き換えること。
 name: time-slot-reservation-api
@@ -116,6 +116,35 @@ services:
       timeout: 3s
       retries: 5
       start_period: 10s
+
+  sender:
+    # 通知待ちを送る別プロセス(別コンテナ)。画像は api と同じ Dockerfile で作る。公開する口は無い。
+    build:
+      context: .
+      dockerfile: Dockerfile
+    entrypoint: ["/usr/local/bin/sender"]
+    # 1 通の処理は 30秒まで。終了の合図の後、送信中の 1 件の結果を記すまで強制で止めない(既定の 10秒では足りない)。
+    stop_grace_period: 40s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+    environment:
+      TZ: Asia/Tokyo
+      APP_DB_HOST: ${APP_DB_HOST:?.env に APP_DB_HOST を書くこと}
+      APP_DB_PORT: ${APP_DB_PORT:?.env に APP_DB_PORT を書くこと}
+      APP_DB_USER: ${APP_DB_USER:?.env に APP_DB_USER を書くこと}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?.env に APP_DB_PASSWORD を書くこと}
+      APP_DB_NAME: ${APP_DB_NAME:?.env に APP_DB_NAME を書くこと}
+      APP_SMTP_HOST: ${APP_SMTP_HOST:?.env に APP_SMTP_HOST を書くこと}
+      APP_SMTP_PORT: ${APP_SMTP_PORT:?.env に APP_SMTP_PORT を書くこと}
+      APP_MAIL_FROM: ${APP_MAIL_FROM:?.env に APP_MAIL_FROM を書くこと}
+
+  mailpit:
+    # 開発用の受け皿。SMTP の口も画面の口もホストへは出さない。届いたメールは `docker compose exec mailpit wget -qO- http://127.0.0.1:8025/api/v1/messages` で見る。
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    user: "65534:65534" # root で動かさない
 
 volumes:
   mysql-data:
