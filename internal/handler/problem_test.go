@@ -122,21 +122,6 @@ func TestWriteStatusProblem_nonBusiness(t *testing.T) {
 	}
 }
 
-func TestNotImplemented_is501Problem(t *testing.T) {
-	rr := httptest.NewRecorder()
-	NotImplemented(rr, httptest.NewRequest(http.MethodPost, "/slots/abc/reservations", nil))
-	if rr.Code != http.StatusNotImplemented {
-		t.Fatalf("status = %d, want 501", rr.Code)
-	}
-	if ct := rr.Header().Get("Content-Type"); ct != "application/problem+json" {
-		t.Errorf("Content-Type = %q", ct)
-	}
-	m := decodeProblem(t, rr)
-	if m["status"] != float64(501) || m["title"] != "Not Implemented" {
-		t.Errorf("本文が違う: %v", m)
-	}
-}
-
 func TestInternalServerError_hidesInternals(t *testing.T) {
 	rr := httptest.NewRecorder()
 	InternalServerError(rr, httptest.NewRequest(http.MethodGet, "/", nil))

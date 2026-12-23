@@ -10,8 +10,9 @@ import (
 // LockedSlot は、SELECT ... FOR UPDATE で行ロックを取った枠。
 //
 // 「ロックは枠の行を先、予約の行は後」(仕様「同時実行」)を型で表すための値で、
-// 予約の行を読み書きするメソッドは必ずこれを引数に取る(SlotTx と同じ流儀の ReservationTx も)。
+// SlotTx と ReservationTx の、予約の行を読み書きするメソッドは必ずこれを引数に取る。
 // 取消が予約の id から枠を引くための読み ReservationTx.SlotOfOwnReservation は、これを取らない(枠をロックする前に呼ぶ)。
+// GET の読み(ReservationStore)は何も書かないので、枠をロックせず、これを取らない。
 // LockByPublicID の戻り値としてだけ作ること。repository 以外・試験以外で組み立ててはならない。
 type LockedSlot struct {
 	Slot entity.Slot

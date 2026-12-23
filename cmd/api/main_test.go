@@ -284,7 +284,7 @@ func TestBuildRoutes_protectedRoutesGoThroughAuth(t *testing.T) {
 		{"POST", "/slots"},
 		{"GET", "/slots/" + id},
 		{"POST", "/slots/" + id + "/publish"},
-		{"POST", "/slots/" + id + "/reservations"}, // 予約系も認証が先(501 より 401)
+		{"POST", "/slots/" + id + "/reservations"}, // 予約系も認証が先
 		{"GET", "/reservations"},
 	} {
 		if rr := serve(h, c.method, c.path); rr.Code != http.StatusUnauthorized {
@@ -316,31 +316,48 @@ func TestBuildRoutes_slotRoutesReachInjectedUsecase(t *testing.T) {
 	}
 }
 
-func TestBuildRoutes_reservationRoutesAre501Problem(t *testing.T) {
-	slots := &fakeSlots{}
-	h := mustBuildRoutes(t, slots, allowAdmin)
+func TestBuildRoutes_reservationReadRoutesReachInjectedUsecase(t *testing.T) {
+	slots, queries := &fakeSlots{}, &fakeQueries{}
+	h, err := buildRoutes(routeDeps{slots: slots, reservationQueries: queries, auth: allowAdmin})
+	if err != nil {
+		t.Fatalf("buildRoutes: %v", err)
+	}
 	id := entity.NewPublicID()
-	for _, c := range []struct{ method, path string }{
-		{"GET", "/slots/" + id + "/reservations"},
-		{"GET", "/reservations"},
-		{"GET", "/reservations/" + id},
+	for _, c := range []struct{ path, want string }{
+		{"/slots/" + id + "/reservations", "ListForSlot"},
+		{"/reservations/" + id, "Get"},
 	} {
-		rr := serve(h, c.method, c.path)
-		if rr.Code != http.StatusNotImplemented {
-			t.Errorf("%s %s = %d, want 501", c.method, c.path, rr.Code)
-			continue
+		queries.calls = nil
+		serve(h, http.MethodGet, c.path)
+		if len(queries.calls) != 1 || queries.calls[0] != c.want {
+			t.Errorf("GET %s: usecase の呼出 = %v, want [%s]", c.path, queries.calls, c.want)
 		}
-		if ct := rr.Header().Get("Content-Type"); ct != "application/problem+json" {
-			t.Errorf("%s %s: Content-Type = %q", c.method, c.path, ct)
-		}
-		var p map[string]any
-		if err := json.Unmarshal(rr.Body.Bytes(), &p); err != nil || p["status"] != float64(501) {
-			t.Errorf("%s %s: 本文が 501 の Problem でない: %s", c.method, c.path, rr.Body.String())
-		}
+	}
+	queries.calls = nil
+	// 自分の予約一覧は利用者の入口なので、管理者は usecase に届かず 403。
+	if rr := serve(h, http.MethodGet, "/reservations"); rr.Code != http.StatusForbidden || len(queries.calls) != 0 {
+		t.Errorf("管理者の GET /reservations = %d 呼出 %v, want 403・呼出なし", rr.Code, queries.calls)
 	}
 	if len(slots.calls) != 0 {
 		t.Errorf("予約系の要求が枠の usecase に届いた: %v", slots.calls)
 	}
+}
+
+type fakeQueries struct{ calls []string }
+
+func (f *fakeQueries) ListMine(context.Context, usecase.Actor, usecase.PageInput) (usecase.ReservationPage, error) {
+	f.calls = append(f.calls, "ListMine")
+	return usecase.ReservationPage{}, errors.New("fake")
+}
+
+func (f *fakeQueries) Get(context.Context, usecase.Actor, string) (usecase.ReservationView, error) {
+	f.calls = append(f.calls, "Get")
+	return usecase.ReservationView{}, errors.New("fake")
+}
+
+func (f *fakeQueries) ListForSlot(context.Context, usecase.Actor, string, usecase.PageInput) (usecase.SlotReservationPage, error) {
+	f.calls = append(f.calls, "ListForSlot")
+	return usecase.SlotReservationPage{}, errors.New("fake")
 }
 
 func TestBuildRoutes_failsWithoutAuth(t *testing.T) {

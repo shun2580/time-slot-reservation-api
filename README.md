@@ -1,13 +1,13 @@
 > 作成中。現在の進み具合:
 > - 第1段階の土台・認証・枠の管理:完了
-> - 予約・再予約・本人取消・同時予約の競合テスト:完了
+> - 予約・再予約・本人取消・予約の一覧と詳細・同時予約の競合テスト:完了
 > - 第2段階(代理取消・通知):作成中
 
 # 枠予約 API
 
 定員制シェアスペース(コワーキングの1日利用など)の時間枠予約 API。Go / MySQL / Docker Compose / Keycloak で作る。
 
-> 第1段階を作成中。予約の一覧と詳細(`GET /reservations`・`GET /reservations/{id}`・`GET /slots/{id}/reservations`)は、まだ 501 を返す。
+> 第1段階の枠の管理と予約の入口は、全て動く。
 
 Go のバックエンド開発力(レイヤー設計・SQL・トランザクション・認可・テスト)を示すポートフォリオとして作っている。定員の判定と同時予約の排他制御が中心。
 
@@ -53,12 +53,93 @@ PHP / Laravel の経験がある人向けに、Go 側の置き場所を対応づ
 
 ## 起動方法
 
-(後日記す)
+要る物は Docker(Docker Compose を含む)。リポジトリの直下で次を打つ。
+
+```sh
+cp .env.example .env
+docker compose up -d --build --wait
+```
+
+`.env.example` の値は見本のダミーで、手元で動かすためのもの。見本の値のままでも手元では動く。書き換えるなら、初めて起動する前に書き換える。写した `.env` は git の追跡外になる。前の版で作った `.env` がある時は、上書きせず、`.env.example` にあって `.env` に無い行を写し足す。
+
+起動は次で確かめる。`{"status":"ok"}` が返れば、API は動いている。
+
+```sh
+curl http://localhost:8080/healthz
+```
+
+`/healthz` のほかの呼びにはトークンが要る。Keycloak からトークンを取って API を呼ぶ例は [`http/slots.http`](http/slots.http) にある(VS Code の REST Client 拡張用。使い方はファイルの先頭。枠を作る例の日時は、送る時点より後の日時に書き換える)。開発用の利用者は `user1` と `user2`、管理者は `admin1` で、パスワードは `.env` の `SLOTRES_` で始まる値。
+
+開く口は次の 3 つで、どれも `127.0.0.1` だけに開く。
+
+| 口 | 中身 |
+|---|---|
+| `http://localhost:8080` | API |
+| `http://localhost:8081` | Keycloak の管理画面(`.env` の `KC_BOOTSTRAP_ADMIN_` で始まる値でログインする) |
+| `127.0.0.1:3307` | MySQL(手元の DB クライアント用) |
+
+送信処理(`sender`)と、開発用のメールの受け皿(`mailpit`)も起動する。受け皿は、画面の口も SMTP の口もホストへは出さない。届いたメールは次で見る。ただし、宛先のメールアドレスを取る作りがまだ無いので、送信処理はメールを送らない。
+
+```sh
+docker compose exec mailpit wget -qO- http://127.0.0.1:8025/api/v1/messages
+```
+
+止め方は 2 つある。
+
+```sh
+docker compose down      # コンテナを消す。DB の中身は残る
+docker compose down -v   # DB の中身も消す
+```
 
 ## 環境変数
 
-(後日記す)
+`.env.example` を写した `.env` に、次の名前が全部そろっている。値が欠けていると、`docker compose` は欠けた名前を示して止まる。
+
+| 名前 | 使い道 | 読むサービス |
+|---|---|---|
+| `APP_HTTP_ADDR` | API が待ち受けるアドレス | api |
+| `APP_DB_HOST` | DB のホスト名 | migrate・api・sender |
+| `APP_DB_PORT` | DB のポート | migrate・api・sender |
+| `APP_DB_USER` | アプリが使う DB の利用者 | mysql・migrate・api・sender |
+| `APP_DB_PASSWORD` | その利用者のパスワード(記号 `@ : / ? # %` は使わない) | mysql・migrate・api・sender |
+| `APP_DB_NAME` | DB の名前 | mysql・migrate・api・sender |
+| `APP_KEYCLOAK_ISSUER` | 受け付けるトークンの発行者(`iss`) | api |
+| `APP_KEYCLOAK_JWKS_URL` | トークンの署名を確かめる公開鍵の取得先 | api |
+| `APP_JWT_AUDIENCE` | トークンの `aud` に求める値 | api |
+| `APP_SMTP_HOST` | メールサーバーのホスト名 | sender |
+| `APP_SMTP_PORT` | メールサーバーのポート | sender |
+| `APP_MAIL_FROM` | 通知メールの差出人 | sender |
+| `MYSQL_ROOT_PASSWORD` | MySQL の root のパスワード | mysql |
+| `KC_BOOTSTRAP_ADMIN_USERNAME` | Keycloak の初期管理者の名前 | keycloak |
+| `KC_BOOTSTRAP_ADMIN_PASSWORD` | Keycloak の初期管理者のパスワード | keycloak |
+| `SLOTRES_USER1_PASSWORD` | 開発用の利用者 `user1` のパスワード | keycloak |
+| `SLOTRES_USER2_PASSWORD` | 開発用の利用者 `user2` のパスワード | keycloak |
+| `SLOTRES_ADMIN1_PASSWORD` | 開発用の管理者 `admin1` のパスワード | keycloak |
 
 ## 試験の実行方法
 
-(後日記す)
+要る物は Go と Docker。Go の版は `go.mod` の `go` の行で決まる(CI も同じ行の版を使う)。
+
+全部の試験:
+
+```sh
+go test ./...
+```
+
+DB を使う試験は、testcontainers-go で MySQL のコンテナを立てる。Docker が使えない時、これらの試験は飛ばされず、失敗する。
+
+CI の `test` が走らせる script(整形・`go vet`・ビルド・試験)は、次で打つ。`bash` と `python3` も要る。
+
+```sh
+bash scripts/ci/test.sh
+```
+
+こちらは、飛ばした試験が 1 つでもあると失敗する。Go の版を自動では取りに行かないので、手元の `go` が `go.mod` の版以上である必要がある。結果は `test-results/` に書き出す。
+
+Docker を使わない試験だけを走らせる時は、次の package を指定する。
+
+```sh
+go test ./cmd/... ./internal/config ./internal/entity ./internal/mail ./internal/middleware ./internal/usecase
+```
+
+`internal/handler` と `internal/repository` 以下は、Docker を使う試験を含むので入れていない。
