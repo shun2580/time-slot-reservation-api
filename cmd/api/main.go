@@ -80,6 +80,7 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 
 	slotSvc := usecase.NewSlotService(repository.NewSlotRepository(db), repository.NewTxManager(db), usecase.SystemClock{}, entity.NewPublicID)
 	reservationSvc := usecase.NewReservationService(repository.NewTxManager(db), usecase.SystemClock{}, entity.NewPublicID)
+	reservationQuerySvc := usecase.NewReservationQueryService(repository.NewReservationReader(db))
 	userSvc := usecase.NewUserService(repository.NewUserRepository(db, nil))
 	auth := middleware.NewAuth(middleware.AuthConfig{
 		Issuer:   cfg.KeycloakIssuer,
@@ -87,7 +88,7 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 		Audience: cfg.JWTAudience,
 	}, loggingProvisioner{next: userSvc}, handler.WriteStatusProblem, logger)
 
-	routes, err := buildRoutes(routeDeps{slots: slotSvc, reservations: reservationSvc, auth: auth.Middleware})
+	routes, err := buildRoutes(routeDeps{slots: slotSvc, reservations: reservationSvc, reservationQueries: reservationQuerySvc, auth: auth.Middleware})
 	if err != nil {
 		return err
 	}
@@ -136,9 +137,10 @@ func newServer(h http.Handler) *http.Server {
 // routeDeps は、buildRoutes に渡す部品。具体的な実装(DB につながる usecase、Keycloak の JWT 検証)を
 // 差し替えられるようにして、DB も Keycloak も無しで全ルートの登録を試験できるようにする。
 type routeDeps struct {
-	slots        handler.SlotUsecase             // 本番は *usecase.SlotService
-	reservations handler.ReservationUsecase      // 本番は *usecase.ReservationService
-	auth         func(http.Handler) http.Handler // 本番は (*middleware.Auth).Middleware
+	slots              handler.SlotUsecase             // 本番は *usecase.SlotService
+	reservations       handler.ReservationUsecase      // 本番は *usecase.ReservationService
+	reservationQueries handler.ReservationQueryUsecase // 本番は *usecase.ReservationQueryService
+	auth               func(http.Handler) http.Handler // 本番は (*middleware.Auth).Middleware
 }
 
 // buildRoutes は、全ルートを登録して http.Handler に組み上げる。
@@ -148,9 +150,7 @@ func buildRoutes(d routeDeps) (http.Handler, error) {
 	r.SetAuth(d.auth)
 	handler.RegisterSlotRoutes(r, handler.NewSlotHandler(d.slots))
 	handler.RegisterReservationRoutes(r, handler.NewReservationHandler(d.reservations))
-	// 残りの予約系3本は 501 を返す登録だけ。実装するときは、同じ pattern を二重に登録するとエラーになるので、
-	// stub の一覧から該当の 1 本を消してから、実処理の登録に置き換えること。
-	handler.RegisterReservationStubs(r)
+	handler.RegisterReservationQueryRoutes(r, handler.NewReservationQueryHandler(d.reservationQueries))
 	return r.Handler()
 }
 

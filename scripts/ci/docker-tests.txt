@@ -18,3 +18,6 @@ github.com/shun2580/time-slot-reservation-api/internal/handler TestReservationCa
 github.com/shun2580/time-slot-reservation-api/internal/repository TestReservationRepository_Concurrent_Cancel
 github.com/shun2580/time-slot-reservation-api/internal/repository TestReservationRepository_Concurrent_CancelAndReserve
 github.com/shun2580/time-slot-reservation-api/internal/repository TestReservationRepository_Concurrent_CancelSlotLock
+github.com/shun2580/time-slot-reservation-api/internal/handler TestReservationReadsIntegration
+github.com/shun2580/time-slot-reservation-api/internal/repository TestReservationRepository_Reads
+github.com/shun2580/time-slot-reservation-api/internal/repository TestReservationRepository_ReadsDoNotWaitForLocks
