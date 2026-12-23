@@ -144,6 +144,7 @@ services:
   mailpit:
     # 開発用の受け皿。SMTP の口も画面の口もホストへは出さない。届いたメールは `docker compose exec mailpit wget -qO- http://127.0.0.1:8025/api/v1/messages` で見る。
     image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    user: "65534:65534" # root で動かさない
 
 volumes:
   mysql-data:
