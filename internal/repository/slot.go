@@ -134,7 +134,7 @@ func (r *SlotRepository) List(ctx context.Context, q usecase.SlotListQuery) ([]e
 	return items, nil
 }
 
-// LockByPublicID は枠の行を FOR UPDATE で取る。トランザクションの中で、最初に呼ぶこと。
+// LockByPublicID は枠の行を FOR UPDATE で取る。トランザクションの中で、予約の行の読み書きと定員・状態の判定より先に呼ぶ(枠を引くだけの、ロックを取らない読みは先でよい)。
 func (r *SlotRepository) LockByPublicID(ctx context.Context, publicID string) (usecase.LockedSlot, error) {
 	s, err := scanSlot(r.db.QueryRowContext(ctx, `SELECT `+slotColumns+` FROM slots s WHERE s.public_id = ? FOR UPDATE`, publicID))
 	if errors.Is(err, sql.ErrNoRows) {

@@ -164,6 +164,7 @@ Go のバックエンド開発力(レイヤー設計・SQL・トランザクシ�
 
 ## 一覧のページング
 - 件数(limit)と開始位置(offset)で指定する。limit の上限は100
+- 予約の一覧(枠の予約一覧・自分の予約一覧)で、並びの基準の日時が同じ予約は、予約の id(テーブルの主キー)の昇順にする
 
 ## 入力の上限(仮の値)
 - 枠の表示名:100文字まで
@@ -384,16 +385,15 @@ Go のバックエンド開発力(レイヤー設計・SQL・トランザクシ�
 | R7 | ロールの置場とロールなしの扱い | realm ロール admin を、トークンの realm_access.roles から読む。admin がなければ利用者とする。realm_access が無い、または空のトークンは認証は通り(401 にしない)、管理者専用の操作で 403 とする。利用者用の別ロールは作らない。 | AI エージェント(2026-10-25) |
 | R8 | aud の期待値 | aud=slot-api とし、Keycloak 側は audience mapper で載せ、API は APP_JWT_AUDIENCE で照合する。 | AI エージェント(2026-10-25) |
 | R9 | JWT の検証と JWKS | issuer と JWKS URL は別の設定にする。JWT の検証は、kid で鍵を引き、use=sig かつ alg=RS256 の鍵だけを受ける(enc 鍵、および RS256 以外の alg では通らない)。署名・iss・aud・exp を検証する。JWKS を取れず検証不能なら 503、署名・iss・aud・exp の不正および未知の kid は 401 とする。起動時は Keycloak が未起動でも落とさず、遅延取得する。 | AI エージェント(2026-10-25) |
-| R10 | 初回アクセスでの users 行の作成 | UNIQUE(keycloak_sub) に任せる。INSERT ... ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)、または INSERT IGNORE の後に SELECT で、競合しても同じ行 id を得る(SELECT の後に INSERT する二段にしない)。時刻はアプリが JST で明示的に入れる。認証済みの全リクエスト(管理者・501 ルートを含み、healthz を除く)で行う。2回目以降は updated_at を更新しない。middleware は repository を直接触らず、usecase のインターフェース経由で行う。 | AI エージェント(2026-10-25) |
+| R10 | 初回アクセスでの users 行の作成 | UNIQUE(keycloak_sub) に任せる。INSERT ... ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)、または INSERT IGNORE の後に SELECT で、競合しても同じ行 id を得る(SELECT の後に INSERT する二段にしない)。時刻はアプリが JST で明示的に入れる。認証済みの全リクエスト(管理者を含み、healthz を除く)で行う。2回目以降は updated_at を更新しない。middleware は repository を直接触らず、usecase のインターフェース経由で行う。 | AI エージェント(2026-10-25) |
 | R11 | エラーの優先順位と不正な {id} | 401(トークン)→ 403(ロール。DB を引かず usecase の冒頭)→ 400(本文・クエリの形式検証)→ 404(対象なし、利用者に見せない下書き)→ FOR UPDATE の後に、予約・再予約は次の順で判定する: 枠の状態(閉じた枠は 422 slot-not-reservable)→ 締切(422 reservation-deadline-passed)→ 自分の予約の行(有効な行があれば 409 already-reserved、代理取消された行なら 422 rebooking-not-allowed)→ 定員(409 capacity-exceeded)。本人取消は、FOR UPDATE の後に予約の行を読み直し、次の順で判定する: 予約の状態(取消済みは 422 invalid-state-transition)→ 期限(422 cancellation-deadline-passed)。path の {id} が UUID でなければ「存在しない」として 404 とする。 | AI エージェント(2026-10-25)。判定の順は作者が改めた(2026-12-18) |
 | R12 | 日時のオフセットと小数秒 | RFC 3339 でオフセットを持つ値は任意のオフセットで受け、Asia/Tokyo に換算して保存・返却する(返却は常に +09:00)。オフセットなしは 400 とする。小数秒は Go で Truncate(time.Second) してから検証・保存する(丸めに任せると、deadline<=start の検証と DB の値がずれうる)。過去日時の検査は仕様にないので足さない。tzdata は time/tzdata の取り込みで足りる。 | AI エージェント(2026-10-25) |
 | R13 | 公開(draft→published)のロック | 公開でも枠の行を FOR UPDATE でロックしてから状態を確かめる(他の遷移とそろえ、ロック順を統一する)。 | AI エージェント(2026-10-25) |
 | R14 | 第1段階の試験の範囲(業務エラー) | 枠の4種を各1件以上: 409 slot-has-active-reservations、422 slot-has-reservation-history・invalid-state-transition・update-not-allowed。予約行は testcontainers の中で SQL で直接挿入して前提を作る(予約の usecase はない)。予約系の6種(capacity-exceeded・already-reserved・reservation-deadline-passed・cancellation-deadline-passed・rebooking-not-allowed・slot-not-reservable)は、予約・再予約・本人取消の契約の試験の範囲に入れる。 | AI エージェント(2026-10-25)。試験の範囲は作者が改めた(2026-12-18) |
-| R15 | .http の範囲 | 枠系の7本 + healthz + トークン取得(Keycloak のトークン endpoint を slot-api-client の directAccessGrants で)。予約系は 501 の確認例を1つずつ付けてもよいが必須にしない。パスワードは .env の値を参照し、.http に直書きしない。 | AI エージェント(2026-10-25) |
+| R15 | .http の範囲 | 枠系の7本 + healthz + トークン取得(Keycloak のトークン endpoint を slot-api-client の directAccessGrants で)。予約系の例は必須にしない。パスワードは .env の値を参照し、.http に直書きしない。 | AI エージェント(2026-10-25) |
 | R16 | 一覧の並びと limit・offset | ORDER BY start_at ASC, id ASC とする。limit が範囲外・非整数、または offset が負なら 400 とする(openapi.yaml の schema どおり)。応答の limit・offset は実効値(既定は 20 と 0)。 | AI エージェント(2026-10-25) |
-| R17 | 501 ルートと認証の前後 | 認証 middleware は healthz 以外の全ルートに掛け、未認証は 401 を先に返す。認証済みなら役割に関係なく 501(about:blank、title は Not Implemented)を返す。管理者の取消が仕様の 403 でなく 501 になる件は、指示どおりで矛盾として扱わない。 | AI エージェント(2026-10-25) |
+| R17 | 認証の前後 | 認証 middleware は healthz 以外の全ルートに掛け、未認証は 401 を先に返す。 | AI エージェント(2026-10-25) |
 
-- 第1段階では予約の読み 3 本だけが、登録のみで 501 Not Implemented を Problem Details で返す(読みの契約で実装する)。仕様書の「管理者が呼んだら 403」は本人取消の契約で入れた。(作者の裁可 2026-10-25)
 - Problem Details の errors[](field・message)は validation-error のときに返す。パス一致でメソッド不一致は 405 と Allow ヘッダを Problem Details で返す。(作者の指示 2026-10-25)
 
 ## 未決
