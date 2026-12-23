@@ -1,7 +1,7 @@
 > 作成中。現在の進み具合:
 > - 第1段階の土台・認証・枠の管理:完了
 > - 予約・再予約・本人取消・予約の一覧と詳細・同時予約の競合テスト:完了
-> - 第2段階(代理取消・通知):作成中
+> - 第2段階(代理取消・通知):完了
 
 # 枠予約 API
 
@@ -78,7 +78,7 @@ curl http://localhost:8080/healthz
 | `http://localhost:8081` | Keycloak の管理画面(`.env` の `KC_BOOTSTRAP_ADMIN_` で始まる値でログインする) |
 | `127.0.0.1:3307` | MySQL(手元の DB クライアント用) |
 
-送信処理(`sender`)と、開発用のメールの受け皿(`mailpit`)も起動する。受け皿は、画面の口も SMTP の口もホストへは出さない。届いたメールは次で見る。送信処理は、通知待ちの行があると、宛先のメールアドレスを Keycloak の管理 API から取って送る。通知待ちの行を書く代理取消は、まだ無い。
+送信処理(`sender`)と、開発用のメールの受け皿(`mailpit`)も起動する。受け皿は、画面の口も SMTP の口もホストへは出さない。届いたメールは次で見る。送信処理は、通知待ちの行があると、宛先のメールアドレスを Keycloak の管理 API から取って送る。
 
 ```sh
 docker compose exec mailpit wget -qO- http://127.0.0.1:8025/api/v1/messages
@@ -146,3 +146,28 @@ go test ./cmd/... ./internal/config ./internal/entity ./internal/keycloak ./inte
 ```
 
 `internal/handler` と `internal/repository` 以下は、Docker を使う試験を含むので入れていない。
+
+## 第2段階の通しの確かめ
+
+管理者の代理取消から、通知メールが Mailpit に届くまでを、手元の Docker Compose で確かめる。予約(9a)から代理取消(9f)までは、Keycloak のコンテナを作り直さずに続けて打つ。
+
+1. `.env` を用意してから(「起動方法」の節)、起動する。
+
+   ```sh
+   docker compose up -d --build --wait
+   ```
+
+2. `http/slots.http` の 2・3・4・9・9a・9f を順に送る。4 の日時は、送る時点より後に書き換える。9e(本人取消)は送らない。9f は 204 が返る。
+3. 通知待ちの行を見る。`status` が `sent` なら送信済み。送信処理は 5 秒ごとに行を確かめるので、`pending` なら少し待ってもう一度打つ。
+
+   ```sh
+   docker compose exec mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE" -e "SELECT id, kind, status, attempt_count, last_error_kind FROM notification_outbox"'
+   ```
+
+4. 届いたメールを見る。宛先は `user1@example.test`、件名は「予約が取り消されました」。
+
+   ```sh
+   docker compose exec mailpit wget -qO- http://127.0.0.1:8025/api/v1/messages
+   ```
+
+メールは Mailpit で受け止め、外へは出ない。届かない時は、3 の `last_error_kind` と `docker compose logs sender` を見る。
