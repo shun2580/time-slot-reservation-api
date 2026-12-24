@@ -46,11 +46,12 @@ func (s *ReservationService) Cancel(ctx context.Context, actor Actor, reservatio
 		if !now.Before(locked.Slot.StartAt.Add(-cancellationNotice)) {
 			return Business(CodeCancellationDeadlinePassed, "取消の期限(開始の24時間前)を過ぎている")
 		}
-		if err := tx.Reservations().CancelByUser(ctx, locked, own, now); err != nil {
+		at := normalize(now) // 保存する時刻は秒へ切り捨てる(丸まると期限ちょうどで残り得る)。期限の判定は now で終えている
+		if err := tx.Reservations().CancelByUser(ctx, locked, own, at); err != nil {
 			return err
 		}
 		from := own.Status
-		return tx.Reservations().AddHistory(ctx, locked, ReservationHistory{ReservationID: own.ID, From: &from, To: entity.ReservationCancelledByUser, ActorUserID: actor.UserID, At: now})
+		return tx.Reservations().AddHistory(ctx, locked, ReservationHistory{ReservationID: own.ID, From: &from, To: entity.ReservationCancelledByUser, ActorUserID: actor.UserID, At: at})
 	})
 }
 
@@ -80,14 +81,14 @@ func (s *ReservationService) cancelByAdmin(ctx context.Context, actor Actor, res
 		if target.Status != entity.ReservationActive {
 			return Business(CodeInvalidStateTransition, "取り消し済みの予約は取り消せない")
 		}
-		now := s.clock.Now()
-		if err := tx.Reservations().CancelByAdmin(ctx, locked, target, now); err != nil {
+		at := normalize(s.clock.Now()) // 秒へ切り捨てる(通知の次の送信時刻が、取消より後にならないように)
+		if err := tx.Reservations().CancelByAdmin(ctx, locked, target, at); err != nil {
 			return err
 		}
 		from := target.Status
-		if err := tx.Reservations().AddHistory(ctx, locked, ReservationHistory{ReservationID: target.ID, From: &from, To: entity.ReservationCancelledByAdmin, ActorUserID: actor.UserID, At: now}); err != nil {
+		if err := tx.Reservations().AddHistory(ctx, locked, ReservationHistory{ReservationID: target.ID, From: &from, To: entity.ReservationCancelledByAdmin, ActorUserID: actor.UserID, At: at}); err != nil {
 			return err
 		}
-		return tx.Reservations().AddCancelNotification(ctx, locked, target.ID, now)
+		return tx.Reservations().AddCancelNotification(ctx, locked, target.ID, at)
 	})
 }

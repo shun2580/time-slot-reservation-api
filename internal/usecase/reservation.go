@@ -94,6 +94,9 @@ func (s *ReservationService) Reserve(ctx context.Context, actor Actor, slotPubli
 		if !now.Before(slot.ReservationDeadlineAt) { // 締切ちょうどは締切後(R4)
 			return Business(CodeReservationDeadlinePassed, "予約の締切を過ぎている")
 		}
+		// 保存と応答には秒へ切り捨てた時刻を使う。DATETIME は秒までで、秒未満を付けて書くと丸まるため、そのままでは
+		// 後の読みと値が違い、締切の直前の予約が締切ちょうどで残る。締切の判定は、切り捨てる前の now で終えている。
+		at := normalize(now)
 		own, found, err := tx.Reservations().FindByUser(ctx, locked, actor.UserID)
 		if err != nil {
 			return err
@@ -115,23 +118,23 @@ func (s *ReservationService) Reserve(ctx context.Context, actor Actor, slotPubli
 		}
 		if found { // 本人取消済み: 同じ行を有効に戻す
 			from := own.Status
-			if err := tx.Reservations().Reactivate(ctx, locked, own, now); err != nil {
+			if err := tx.Reservations().Reactivate(ctx, locked, own, at); err != nil {
 				return err
 			}
-			own.Status, own.CreatedAt, own.UpdatedAt = entity.ReservationActive, now, now
-			if err := tx.Reservations().AddHistory(ctx, locked, ReservationHistory{ReservationID: own.ID, From: &from, To: entity.ReservationActive, ActorUserID: actor.UserID, At: now}); err != nil {
+			own.Status, own.CreatedAt, own.UpdatedAt = entity.ReservationActive, at, at
+			if err := tx.Reservations().AddHistory(ctx, locked, ReservationHistory{ReservationID: own.ID, From: &from, To: entity.ReservationActive, ActorUserID: actor.UserID, At: at}); err != nil {
 				return err
 			}
 			out = ReservationView{Reservation: own, Slot: slot}
 			return nil
 		}
 		saved, err := tx.Reservations().Insert(ctx, locked, entity.Reservation{
-			PublicID: s.newID(), SlotID: slot.ID, UserID: actor.UserID, Status: entity.ReservationActive, CreatedAt: now, UpdatedAt: now,
+			PublicID: s.newID(), SlotID: slot.ID, UserID: actor.UserID, Status: entity.ReservationActive, CreatedAt: at, UpdatedAt: at,
 		})
 		if err != nil {
 			return err
 		}
-		if err := tx.Reservations().AddHistory(ctx, locked, ReservationHistory{ReservationID: saved.ID, To: entity.ReservationActive, ActorUserID: actor.UserID, At: now}); err != nil {
+		if err := tx.Reservations().AddHistory(ctx, locked, ReservationHistory{ReservationID: saved.ID, To: entity.ReservationActive, ActorUserID: actor.UserID, At: at}); err != nil {
 			return err
 		}
 		out = ReservationView{Reservation: saved, Slot: slot}
