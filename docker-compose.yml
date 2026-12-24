@@ -111,8 +111,7 @@ services:
       APP_KEYCLOAK_ISSUER: ${APP_KEYCLOAK_ISSUER:?.env に APP_KEYCLOAK_ISSUER を書くこと}
       APP_KEYCLOAK_JWKS_URL: ${APP_KEYCLOAK_JWKS_URL:?.env に APP_KEYCLOAK_JWKS_URL を書くこと}
       APP_JWT_AUDIENCE: ${APP_JWT_AUDIENCE:?.env に APP_JWT_AUDIENCE を書くこと}
-    ports:
-      - "127.0.0.1:8080:8080"
+    # ホストへの口は出さない。手元の 127.0.0.1:8080 は swagger-ui が受けて、ここへ中継する。
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 10s
@@ -172,7 +171,8 @@ services:
       - ./api/openapi.yaml:/app/openapi.yaml:ro
       - ./docker/swagger-ui/default.conf.template:/etc/nginx/templates/default.conf.template:ro
     ports:
-      - "127.0.0.1:8082:8080"
+      # 手元からの API の呼びと画面の口。api は口を出さず、ここが受けて中継する。LAN に晒さぬよう 127.0.0.1 のみ。
+      - "127.0.0.1:8080:8080"
     healthcheck:
       # 配る定義の呼び先が `/` に書き替わっていなければ失敗する(正本の字が替わった時に気づくため)。
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/openapi.yaml | grep -qx '  - url: /'"]
