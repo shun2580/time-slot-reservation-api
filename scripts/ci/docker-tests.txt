@@ -4,6 +4,7 @@
 github.com/shun2580/time-slot-reservation-api/cmd/api TestAuthProvisionFailure
 github.com/shun2580/time-slot-reservation-api/cmd/api TestLockWaitIntegration
 github.com/shun2580/time-slot-reservation-api/cmd/api TestRequestDeadlineIntegration
+github.com/shun2580/time-slot-reservation-api/cmd/api TestSlotCreateLockFailure
 github.com/shun2580/time-slot-reservation-api/internal/handler TestSlotIntegration
 github.com/shun2580/time-slot-reservation-api/internal/repository TestSlotRepository
 github.com/shun2580/time-slot-reservation-api/internal/repository TestUserRepository_EnsureUser

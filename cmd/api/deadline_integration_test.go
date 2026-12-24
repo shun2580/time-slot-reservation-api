@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"strings"
@@ -18,7 +19,27 @@ import (
 	"github.com/shun2580/time-slot-reservation-api/internal/usecase"
 )
 
-// startShortDeadline は、製品と同じ部品で組み立てた API を、要求の期限だけ 1 秒に縮めて立てる。
+// shortDeadline は、この試験の要求の期限。期限は応答の前の処理(利用者の用意など)も含むので、遅い機械で目当ての
+// 待ちに着く前に切れないように余りを持たせる。行のロックの待ちの上限(15 秒)よりは十分に短くする。
+const shortDeadline = 5 * time.Second
+
+// timedResponse は、応答と、要求を送ってから応答を受けるまでの時間。
+type timedResponse struct {
+	apiResponse
+	took time.Duration
+}
+
+func (r timedResponse) String() string {
+	return fmt.Sprintf("status=%d body=%v err=%v 送ってから %v", r.status, r.body, r.err, r.took)
+}
+
+func timedPost(url, token string) timedResponse {
+	start := time.Now()
+	r := apiPost(url, token)
+	return timedResponse{apiResponse: r, took: time.Since(start)}
+}
+
+// startShortDeadline は、製品と同じ部品で組み立てた API を、要求の期限だけ shortDeadline に縮めて立てる。
 // wrap が nil でなければ、予約の取引の実行をそれで包む。返る *sql.DB は、その API が使う接続の池。
 func startShortDeadline(t *testing.T, e *apiEnv, logs *lockedBuffer, wrap func(usecase.TxRunner) usecase.TxRunner) (string, *sql.DB) {
 	t.Helper()
@@ -47,7 +68,7 @@ func startShortDeadline(t *testing.T, e *apiEnv, logs *lockedBuffer, wrap func(u
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(buildHandler(middleware.Deadline(time.Second)(routes), logger))
+	srv := httptest.NewServer(buildHandler(middleware.Deadline(shortDeadline)(routes), logger))
 	t.Cleanup(srv.Close)
 	return srv.URL, db
 }
@@ -84,8 +105,9 @@ func TestRequestDeadlineIntegration(t *testing.T) {
 		}
 		defer only.Close()
 
-		got := apiPost(base+"/slots/"+slot.PublicID+"/reservations", token)
-		wantUnavailable(t, "予約", got)
+		got := timedPost(base+"/slots/"+slot.PublicID+"/reservations", token)
+		t.Logf("予約の応答: %v", got)
+		wantUnavailable(t, "予約", got.apiResponse)
 		if n := db.Stats().WaitCount; n == 0 {
 			t.Error("接続の空きを待っていない")
 		}
@@ -103,10 +125,28 @@ func TestRequestDeadlineIntegration(t *testing.T) {
 		slot := e.publishedSlot(t)
 		release := e.holdSlot(t, slot.ID)
 
-		done := make(chan apiResponse, 1)
-		go func() { done <- apiPost(base+"/slots/"+slot.PublicID+"/reservations", token) }()
-		waitFor(t, "予約が枠の行を待つ事", 10*time.Second, func() bool { return e.lockWaiters(t) == 1 })
-		wantUnavailable(t, "予約", <-done)
+		done := make(chan timedResponse, 1)
+		go func() { done <- timedPost(base+"/slots/"+slot.PublicID+"/reservations", token) }()
+		// 待ちが現れる前に要求が終わった時は、その応答を出して止める。
+		var early *timedResponse
+		waitFor(t, "予約が枠の行を待つ事", 10*time.Second, func() bool {
+			if e.lockWaiters(t) == 1 {
+				return true
+			}
+			select {
+			case r := <-done:
+				early = &r
+				return true
+			default:
+				return false
+			}
+		})
+		if early != nil {
+			t.Fatalf("予約が枠の行を待つ前に要求が終わった: %v", *early)
+		}
+		got := <-done
+		t.Logf("予約の応答: %v", got)
+		wantUnavailable(t, "予約", got.apiResponse)
 		release()
 
 		waitFor(t, "ロックの待ちが無くなる事", 30*time.Second, func() bool { return e.lockWaiters(t) == 0 })
@@ -137,7 +177,9 @@ func TestRequestDeadlineIntegration(t *testing.T) {
 			}}
 		})
 
-		wantUnavailable(t, "予約", apiPost(base+"/slots/"+slot.PublicID+"/reservations", token))
+		got := timedPost(base+"/slots/"+slot.PublicID+"/reservations", token)
+		t.Logf("予約の応答: %v", got)
+		wantUnavailable(t, "予約", got.apiResponse)
 		if !rolledBack.Load() {
 			t.Error("確定の前に取引が戻されていない")
 		}
