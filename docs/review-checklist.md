@@ -72,7 +72,7 @@ CI checks the dependencies and images for known vulnerabilities. The items below
 
 ### What time-slot-reservation-api promises
 
-The product is a reservation API for time slots with a capacity. The code of the first stage (foundation, sign-in check, management of slots) exists; the reservation code is built by later contracts. P1 to P7 hold for every change, and P2 to P6 are the promises that the reservation code has to keep.
+The product is a reservation API for time slots with a capacity. The code of the first stage (foundation, sign-in check, management of slots, reservations) and of the second stage (cancellation by the administrator, notification mail) exists. P1 to P7 hold for every change, and P2 to P6 are the promises that the reservation code has to keep.
 
 - **P1 The sources of truth change only as the contract says.** The sources of truth are
   `docs/time_slot_reservation_api.md`, `docs/time_slot_reservation_api_tables.md`, `api/openapi.yaml`
