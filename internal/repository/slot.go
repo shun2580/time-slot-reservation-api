@@ -41,7 +41,28 @@ func scanSlot(row rowScanner, extra ...any) (entity.Slot, error) {
 }
 
 // Insert は枠を1行入れる。
+//
+// 取引の外で呼ばれた時は、WithinTx で取引を開いて打つ。自動確定の 1 文のままだと、ロックの待ちの時間切れと
+// デッドロックが usecase.ErrUnavailable に写らない。また、行のロックを待つ間に要求の期限が切れると、
+// 呼び手に失敗を返した後で MySQL が文を終えて確定し、枠の行が残り得る。
 func (r *SlotRepository) Insert(ctx context.Context, s entity.Slot) (entity.Slot, error) {
+	db, ok := r.db.(*sql.DB)
+	if !ok {
+		return r.insert(ctx, s) // 呼び手の取引の中
+	}
+	var saved entity.Slot
+	err := NewTxManager(db).WithinTx(ctx, func(ctx context.Context, tx usecase.Tx) (err error) {
+		saved, err = tx.(txScope).slots.insert(ctx, s)
+		return err
+	})
+	if err != nil {
+		return entity.Slot{}, err
+	}
+	return saved, nil
+}
+
+// insert は、r.db で INSERT を打つ。
+func (r *SlotRepository) insert(ctx context.Context, s entity.Slot) (entity.Slot, error) {
 	res, err := r.db.ExecContext(ctx,
 		`INSERT INTO slots (public_id, title, capacity, start_at, end_at, reservation_deadline_at, status, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
