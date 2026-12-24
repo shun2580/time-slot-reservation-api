@@ -1,6 +1,6 @@
 # 仕様外の案(実装しない・作者の裁量)
 
-AI エージェントの報告の「ideas」欄から集めた案の一覧。いずれも仕様(docs/time_slot_reservation_api.md)には無く、実装はしていない。採否は作者が決める。仕様の穴(Problem の errors 欠如など)は仕様内の持ち越しゆえここには載せない。
+AI エージェントの報告の「ideas」欄から集めた案の一覧。いずれも仕様(docs/time_slot_reservation_api.md)には無く、書いた時点では実装していない(後で実装した案や、別の形で済んだ案は、その行に書く)。採否は作者が決める。仕様の穴(Problem の errors 欠如など)は仕様内の持ち越しゆえここには載せない。
 
 - **Config の DBDSN を JSON 出力から伏せる案** — `Config` を `json.Marshal` すると DBDSN が平文で出る。`json:"-"` を付けるか `MarshalJSON` で伏せる案。
   - 出どころ: 作業の記録
@@ -10,7 +10,7 @@ AI エージェントの報告の「ideas」欄から集めた案の一覧。い
   - 出どころ: 作業の記録
   - 分類: 運用
 
-- **repository の試験を TestMain で1コンテナ共有する案** — Reset で場面を分ければ試験が速くなる。今回は独立性を優先し未実装。
+- **repository の試験を TestMain で1コンテナ共有する案** — Reset で場面を分ければ試験が速くなる。書いた時は独立性を優先して見送ったが、今は `TestMain` で 1 つのコンテナを使い回している(`internal/repository/main_test.go`)。
   - 出どころ: 作業の記録
   - 分類: 試験
 
@@ -18,7 +18,7 @@ AI エージェントの報告の「ideas」欄から集めた案の一覧。い
   - 出どころ: 作業の記録
   - 分類: 運用
 
-- **Dockerfile を cmd/ 配下ごとの target にする案** — 第2段階で送信処理や Mailpit を足すとき、ARG で main を切り替える。
+- **Dockerfile を cmd/ 配下ごとの target にする案** — 第2段階で送信処理や Mailpit を足すとき、ARG で main を切り替える。第2段階は target を分けず、1 つのイメージに api と sender の 2 つを入れる形で済んだ(`Dockerfile`)。
   - 出どころ: 作業の記録
   - 分類: 開発体験
 
@@ -34,7 +34,7 @@ AI エージェントの報告の「ideas」欄から集めた案の一覧。い
   - 出どころ: 作業の記録
   - 分類: 運用
 
-- **http.Server の ReadTimeout / WriteTimeout / IdleTimeout の設定案** — 任務に指定が無く ReadHeaderTimeout のみ設定。公開前に要検討。
+- **http.Server の ReadTimeout / WriteTimeout / IdleTimeout の設定案** — 書いた時は ReadHeaderTimeout のみ設定していたが、今は 3 つとも設定している(`cmd/api/main.go`)。
   - 出どころ: 作業の記録
   - 分類: 性能
 
