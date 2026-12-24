@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -49,6 +50,9 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		NotFound(w, r)
 	case errors.Is(err, usecase.ErrUnavailable): // ロックの待ちの時間切れ・デッドロック。再試行は呼び手に任せる
 		middleware.LoggerFrom(r.Context()).Warn("一時的に利用できない(ロックの待ちの時間切れかデッドロック)")
+		WriteStatusProblem(w, r, http.StatusServiceUnavailable, "")
+	case errors.Is(err, context.DeadlineExceeded): // 要求の期限切れ。期限が切れた後でも、別の error は下の 500 のまま
+		middleware.LoggerFrom(r.Context()).Warn("一時的に利用できない(要求の期限切れ)")
 		WriteStatusProblem(w, r, http.StatusServiceUnavailable, "")
 	default:
 		middleware.LoggerFrom(r.Context()).Error("想定外のエラー", "error", err)

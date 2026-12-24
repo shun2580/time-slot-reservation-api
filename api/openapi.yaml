@@ -650,7 +650,7 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
     ServiceUnavailable:
-      description: 一時的に利用不可(ロックの待ちの時間切れ、またはデッドロック。呼び手が再試行する。サーバーは自動では再試行しない)
+      description: 一時的に利用不可(ロックの待ちの時間切れ、デッドロック、または要求の処理が期限を超えた場合。呼び手が再試行する。サーバーは自動では再試行しない)
       content:
         application/problem+json:
           schema:

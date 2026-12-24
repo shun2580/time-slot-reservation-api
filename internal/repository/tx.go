@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/shun2580/time-slot-reservation-api/internal/usecase"
@@ -40,6 +41,11 @@ func (m *TxManager) WithinTx(ctx context.Context, fn func(ctx context.Context, t
 		return unavailableOrSame(err) // ロックの待ちの時間切れとデッドロックだけ ErrUnavailable に写す。他は包み直さない
 	}
 	if err = sqlTx.Commit(); err != nil {
+		// 最後の文と COMMIT の間で期限が切れると、database/sql が先に取引を戻して ErrTxDone を返す。
+		// COMMIT は送られておらず行は残らないので、期限切れの error として返す。
+		if errors.Is(err, sql.ErrTxDone) && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = fmt.Errorf("%w (%w)", context.DeadlineExceeded, err)
+		}
 		return fmt.Errorf("コミットできない: %w", unavailableOrSame(err))
 	}
 	return nil

@@ -29,7 +29,8 @@ import (
 const (
 	readHeaderTimeout = 10 * time.Second  // ヘッダを読み切るまで(slowloris 対策)
 	readTimeout       = 10 * time.Second  // 本文を含む要求全体を読み切るまで。本APIの本文は小さなJSONだけ
-	writeTimeout      = 30 * time.Second  // 応答を書き切るまで。DB 待ちを含む処理の上限
+	writeTimeout      = 30 * time.Second  // 応答を書き切るまで。過ぎると応答は届かない(処理は打ち切られない)
+	requestTimeout    = 20 * time.Second  // 要求 1 件の処理の期限。DB の待ちを含み、過ぎたら打ち切る(writeTimeout より短くする)
 	idleTimeout       = 120 * time.Second // keep-alive の接続を次の要求まで保つ上限
 	shutdownTimeout   = 10 * time.Second
 )
@@ -201,9 +202,10 @@ func errorKind(err error) string {
 	}
 }
 
-// buildHandler は、共通ミドルウェアを NoSniff → RequestID → Logging → Recover の順(外側から)で inner に被せる。
+// buildHandler は、共通ミドルウェアを NoSniff → RequestID → Logging → Deadline → Recover の順(外側から)で inner に被せる。
 func buildHandler(inner http.Handler, logger *slog.Logger) http.Handler {
 	h := middleware.Recover(handler.InternalServerError)(inner)
+	h = middleware.Deadline(requestTimeout)(h)
 	h = middleware.Logging(logger)(h)
 	return middleware.NoSniff(middleware.RequestID(h))
 }

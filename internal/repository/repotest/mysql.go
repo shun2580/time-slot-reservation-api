@@ -90,6 +90,13 @@ func StartMySQL(t testing.TB) *sql.DB {
 	return db
 }
 
+// StartMySQLWithDSN は StartMySQL と同じ database を作り、その database を指す DSN も返す。
+// 製品の設定(config.Load)から接続を組み立てる試験が、宛先と使い捨ての資格を読むためにある。
+func StartMySQLWithDSN(t testing.TB) (*sql.DB, string) {
+	t.Helper()
+	return startMySQL(t)
+}
+
 // startMySQL は StartMySQL の本体。試験内で migrate を直接操る場合のために DSN も返す。
 func startMySQL(t testing.TB) (*sql.DB, string) {
 	t.Helper()

@@ -109,7 +109,7 @@ func NewAuth(cfg AuthConfig, users UserProvisioner, write ErrorWriter, logger *s
 //
 //   - トークンの不備(署名・iss・aud・exp・形式・未知の kid)は 401(WWW-Authenticate: Bearer つき)。
 //   - JWKS を取れず検証ができなければ 503。
-//   - users を用意できなければ 500。
+//   - users を用意できなければ 500。要求の期限切れで用意できなければ 503。
 //
 // 失敗の理由は分類コードだけをログに出す。トークン・署名・JWKS の中身は出さない。
 func (a *Auth) Middleware(next http.Handler) http.Handler {
@@ -139,7 +139,11 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		if err != nil {
 			// 失敗の中身(DB のエラー文など)は出さない。原因は usecase 側のログで追う。
 			log.Error("ensure user failed", "sub", sub)
-			a.write(w, r, http.StatusInternalServerError, "")
+			status := http.StatusInternalServerError
+			if errors.Is(err, context.DeadlineExceeded) { // 要求の期限切れ。期限が切れた後でも、別の error は 500 のまま
+				status = http.StatusServiceUnavailable
+			}
+			a.write(w, r, status, "")
 			return
 		}
 
