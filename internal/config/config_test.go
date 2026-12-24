@@ -36,7 +36,7 @@ func TestLoad_AllSet(t *testing.T) {
 	if cfg.HTTPAddr != ":8080" {
 		t.Errorf("HTTPAddr = %q", cfg.HTTPAddr)
 	}
-	wantDSN := "app:" + testPassword + "@tcp(db:3306)/reservation?parseTime=true&loc=Asia%2FTokyo&charset=utf8mb4"
+	wantDSN := "app:" + testPassword + "@tcp(db:3306)/reservation?parseTime=true&loc=Asia%2FTokyo&charset=utf8mb4&innodb_lock_wait_timeout=15"
 	if cfg.DBDSN != wantDSN {
 		t.Errorf("DBDSN = %q, want %q", cfg.DBDSN, wantDSN)
 	}

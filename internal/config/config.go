@@ -63,7 +63,8 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	// parseTime=true と loc=Asia%2FTokyo は、日時を JST の time.Time として扱うための必須の指定。
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?parseTime=true&loc=Asia%%2FTokyo&charset=utf8mb4",
+	// innodb_lock_wait_timeout は、行のロック 1 つを待つ上限(秒)。接続ごとに SET される。
+	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?parseTime=true&loc=Asia%%2FTokyo&charset=utf8mb4&innodb_lock_wait_timeout=15",
 		values[envDBUser], values[envDBPassword], values[envDBHost], values[envDBPort], values[envDBName])
 
 	return Config{
