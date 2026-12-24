@@ -171,7 +171,7 @@ func pingDB(ctx context.Context, db *sql.DB, logger *slog.Logger) {
 }
 
 // loggingProvisioner は、利用者の用意(EnsureUser)が失敗した原因をログに残してから、元のエラーをそのまま返す。
-// 認証ミドルウェアは失敗を 500 にするだけで原因を出さないので、ここで補う。
+// 認証ミドルウェアは失敗を 500 か 503 にするだけで原因を出さないので、ここで補う。
 // エラー文には sub(利用者の識別子)や SQL の断片が入り得るため、出すのは種別だけにする。
 type loggingProvisioner struct {
 	next middleware.UserProvisioner
