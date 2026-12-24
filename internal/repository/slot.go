@@ -81,12 +81,16 @@ func (r *SlotRepository) GetWithRemaining(ctx context.Context, publicID string) 
 }
 
 // List は条件に合う枠を start_at, id の昇順で返す。
+// 先に返す頁の枠の id を選び、その枠に限って有効な予約を数える(空きで絞る時は、選ぶ中でも枠ごとに数える)。
 func (r *SlotRepository) List(ctx context.Context, q usecase.SlotListQuery) ([]entity.SlotWithRemaining, error) {
 	var where []string
 	var args []any
 	if q.ReservableAt != nil {
 		where = append(where, "s.status = ? AND s.reservation_deadline_at > ?")
 		args = append(args, string(entity.SlotPublished), *q.ReservableAt)
+		// DB の CHECK で 締切 <= 開始 なので、締切 > 今 の枠は必ず 開始 > 今。結果は変わらず、開始の索引で過ぎた枠を読み飛ばせる。
+		where = append(where, "s.start_at > ?")
+		args = append(args, *q.ReservableAt)
 	}
 	if q.Status != nil {
 		where = append(where, "s.status = ?")
@@ -101,16 +105,25 @@ func (r *SlotRepository) List(ctx context.Context, q usecase.SlotListQuery) ([]e
 		args = append(args, *q.To)
 	}
 
-	query := remainingSelect
-	if len(where) > 0 {
-		query += "\nWHERE " + strings.Join(where, " AND ")
-	}
-	query += "\nGROUP BY s.id"
 	if q.AvailableOnly {
 		// 引き算(unsigned の capacity − count)は負で範囲外エラーになりうるので、比較で書く。
-		query += "\nHAVING COUNT(r.id) < s.capacity"
+		where = append(where, "(SELECT COUNT(*) FROM reservations a WHERE a.slot_id = s.id AND a.status = 'active') < s.capacity")
 	}
-	query += "\nORDER BY s.start_at ASC, s.id ASC\nLIMIT ? OFFSET ?"
+
+	// 頁の外の枠の予約は数えないよう、絞り込み・並び・件数の指定は内側に置く。
+	page := "SELECT s.id FROM slots s"
+	if len(where) > 0 {
+		page += "\nWHERE " + strings.Join(where, " AND ")
+	}
+	page += "\nORDER BY s.start_at ASC, s.id ASC\nLIMIT ? OFFSET ?"
+	query := `SELECT ` + slotColumns + `, COUNT(r.id) AS active_count
+FROM (
+` + page + `
+) page
+JOIN slots s ON s.id = page.id
+LEFT JOIN reservations r ON r.slot_id = s.id AND r.status = 'active'
+GROUP BY s.id
+ORDER BY s.start_at ASC, s.id ASC`
 	args = append(args, q.Limit, q.Offset)
 
 	rows, err := r.db.QueryContext(ctx, query, args...)

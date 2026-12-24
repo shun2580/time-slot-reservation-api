@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -707,4 +710,162 @@ func TestSlotRepository(t *testing.T) {
 			t.Errorf("予約の状態が変わった: %q %v", status, err)
 		}
 	})
+
+	t.Run("一覧は、書き直す前の SQL と同じ行を返す", func(t *testing.T) {
+		repotest.Reset(t, db)
+		now := at("2026-10-25 21:00:00")
+		users := []int64{seedUser(t, db, "u1"), seedUser(t, db, "u2"), seedUser(t, db, "u3")}
+		// seed は枠を 1 つ入れ、有効な予約を active 件、取り消した予約を cancelled 件付ける。
+		seed := func(title string, capacity int, start, deadline string, st entity.SlotStatus, active, cancelled int) {
+			t.Helper()
+			sl := seedSlot(t, repo, title, capacity, start, deadline, st)
+			for i := 0; i < active+cancelled; i++ {
+				rs := entity.ReservationActive
+				if i >= active {
+					rs = entity.ReservationCancelledByUser
+					if i%2 == 1 {
+						rs = entity.ReservationCancelledByAdmin
+					}
+				}
+				seedReservation(t, db, sl.ID, users[i], rs)
+			}
+		}
+		const tie = "2026-11-02 09:00:00"
+		// 同じ開始時刻の枠。状態の字の順(closed・draft・published)と id の順を食い違わせる。
+		seed("tie-published-full", 2, tie, "2026-11-02 08:00:00", entity.SlotPublished, 2, 0)
+		seed("tie-draft-part", 3, tie, "2026-11-02 08:00:00", entity.SlotDraft, 1, 0)
+		seed("tie-closed-cancelled-only", 2, tie, "2026-11-02 08:00:00", entity.SlotClosed, 0, 2)
+		seed("tie-published-none", 1, tie, "2026-11-02 08:00:00", entity.SlotPublished, 0, 0)
+		seed("tie-published-full-2", 1, tie, "2026-11-02 08:00:00", entity.SlotPublished, 1, 1)
+		seed("tie-closed-none", 1, tie, "2026-11-02 08:00:00", entity.SlotClosed, 0, 0)
+		seed("tie-draft-full", 1, tie, "2026-11-02 08:00:00", entity.SlotDraft, 1, 0)
+		seed("tie-published-part", 3, tie, "2026-11-02 08:00:00", entity.SlotPublished, 1, 2)
+		// 開始と締切が今の前後にある枠。挿入の順と開始の順を食い違わせる。
+		seed("late", 2, "2026-12-01 09:00:00", "2026-12-01 08:00:00", entity.SlotPublished, 0, 1)
+		seed("past", 2, "2026-10-01 09:00:00", "2026-10-01 08:00:00", entity.SlotPublished, 1, 0)
+		seed("past-closed-full", 1, "2026-10-02 09:00:00", "2026-10-02 08:00:00", entity.SlotClosed, 1, 0)
+		seed("deadline-past-start-future", 2, "2026-10-26 09:00:00", "2026-10-25 09:00:00", entity.SlotPublished, 0, 0)
+		seed("deadline-exactly-now", 2, "2026-11-01 09:00:00", "2026-10-25 21:00:00", entity.SlotPublished, 0, 0)
+		seed("deadline-1s-after-now", 2, "2026-10-25 21:00:01", "2026-10-25 21:00:01", entity.SlotPublished, 1, 0)
+		seed("soon-full", 1, "2026-10-27 09:00:00", "2026-10-27 09:00:00", entity.SlotPublished, 1, 0)
+		seed("soon-full-2", 2, "2026-10-28 09:00:00", "2026-10-28 08:00:00", entity.SlotPublished, 2, 1)
+		seed("soon-open", 3, "2026-10-29 09:00:00", "2026-10-29 08:00:00", entity.SlotPublished, 2, 0)
+		seed("draft-future", 2, "2026-11-03 09:00:00", "2026-11-03 08:00:00", entity.SlotDraft, 0, 0)
+		seed("closed-future", 2, "2026-11-04 09:00:00", "2026-11-04 08:00:00", entity.SlotClosed, 0, 1)
+
+		from, to := at(tie), at("2026-11-04 09:00:00")
+		draft, published, closed := entity.SlotDraft, entity.SlotPublished, entity.SlotClosed
+		combos, withRows := 0, 0
+		for _, reservableAt := range []*time.Time{nil, &now} {
+			for _, st := range []*entity.SlotStatus{nil, &draft, &published, &closed} {
+				for _, rng := range [][2]*time.Time{{nil, nil}, {&from, nil}, {nil, &to}, {&from, &to}, {&from, &from}} {
+					for _, availableOnly := range []bool{false, true} {
+						for _, limit := range []int{1, 2, 3, 20, 100} {
+							for _, offset := range []int{0, 1, 2, 5, 9, 100} {
+								q := usecase.SlotListQuery{ReservableAt: reservableAt, Status: st, From: rng[0], To: rng[1],
+									AvailableOnly: availableOnly, Limit: limit, Offset: offset}
+								want := previousList(t, db, q)
+								got := list(t, q)
+								combos++
+								if len(want) > 0 {
+									withRows++
+								}
+								if !reflect.DeepEqual(got, want) {
+									t.Fatalf("返る行が違う(%s): got %v want %v", describeQuery(q), seats(got), seats(want))
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		if withRows == 0 {
+			t.Fatal("行が返る条件の組が無い。比べになっていない")
+		}
+		t.Logf("条件の組 %d(行が返った組 %d)で、返る行が同じ", combos, withRows)
+	})
+}
+
+// previousListSelect は、List を書き直す前の SQL の字。書き直した List が同じ行を返すかを、これと比べる。
+const previousListSelect = `SELECT s.id, s.public_id, s.title, s.capacity, s.start_at, s.end_at, s.reservation_deadline_at, s.status, s.created_at, s.updated_at, COUNT(r.id) AS active_count
+FROM slots s
+LEFT JOIN reservations r ON r.slot_id = s.id AND r.status = 'active'`
+
+// previousList は、書き直す前の List が組んでいた SQL を打つ。
+func previousList(t *testing.T, db *sql.DB, q usecase.SlotListQuery) []entity.SlotWithRemaining {
+	t.Helper()
+	var where []string
+	var args []any
+	if q.ReservableAt != nil {
+		where = append(where, "s.status = ? AND s.reservation_deadline_at > ?")
+		args = append(args, string(entity.SlotPublished), *q.ReservableAt)
+	}
+	if q.Status != nil {
+		where = append(where, "s.status = ?")
+		args = append(args, string(*q.Status))
+	}
+	if q.From != nil {
+		where = append(where, "s.start_at >= ?")
+		args = append(args, *q.From)
+	}
+	if q.To != nil {
+		where = append(where, "s.start_at < ?")
+		args = append(args, *q.To)
+	}
+	query := previousListSelect
+	if len(where) > 0 {
+		query += "\nWHERE " + strings.Join(where, " AND ")
+	}
+	query += "\nGROUP BY s.id"
+	if q.AvailableOnly {
+		query += "\nHAVING COUNT(r.id) < s.capacity"
+	}
+	query += "\nORDER BY s.start_at ASC, s.id ASC\nLIMIT ? OFFSET ?"
+	rows, err := db.Query(query, append(args, q.Limit, q.Offset)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+
+	items := []entity.SlotWithRemaining{}
+	for rows.Next() {
+		var s entity.Slot
+		var status string
+		var active int
+		if err := rows.Scan(&s.ID, &s.PublicID, &s.Title, &s.Capacity, &s.StartAt, &s.EndAt, &s.ReservationDeadlineAt,
+			&status, &s.CreatedAt, &s.UpdatedAt, &active); err != nil {
+			t.Fatal(err)
+		}
+		s.Status = entity.SlotStatus(status)
+		items = append(items, entity.SlotWithRemaining{Slot: s, Remaining: s.Capacity - active})
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return items
+}
+
+// describeQuery は、食い違った条件の組を読める字にする。
+func describeQuery(q usecase.SlotListQuery) string {
+	text := func(p *time.Time) string {
+		if p == nil {
+			return "-"
+		}
+		return p.Format("01-02 15:04")
+	}
+	status := "-"
+	if q.Status != nil {
+		status = string(*q.Status)
+	}
+	return fmt.Sprintf("reservableAt=%s status=%s from=%s to=%s availableOnly=%t limit=%d offset=%d",
+		text(q.ReservableAt), status, text(q.From), text(q.To), q.AvailableOnly, q.Limit, q.Offset)
+}
+
+// seats は、一覧の行を「表示名=残席」の並びにする。
+func seats(items []entity.SlotWithRemaining) []string {
+	out := []string{}
+	for _, i := range items {
+		out = append(out, fmt.Sprintf("%s=%d", i.Title, i.Remaining))
+	}
+	return out
 }
