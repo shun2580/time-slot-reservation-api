@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/shun2580/time-slot-reservation-api/internal/usecase"
 )
 
 // allowedAlgs は、受け入れる署名アルゴリズム。ライブラリの鍵選択まかせにせず、ここで固定する。
@@ -40,6 +42,7 @@ const (
 // 実装は usecase 層に置く。この層は repository を直接触らない。
 type UserProvisioner interface {
 	// EnsureUser は、keycloak の sub に対応する users の id を返す。無ければ作る。
+	// ロックの待ちの時間切れとデッドロックは、usecase.ErrUnavailable を包んで返す。
 	EnsureUser(ctx context.Context, keycloakSub string) (int64, error)
 }
 
@@ -109,9 +112,9 @@ func NewAuth(cfg AuthConfig, users UserProvisioner, write ErrorWriter, logger *s
 //
 //   - トークンの不備(署名・iss・aud・exp・形式・未知の kid)は 401(WWW-Authenticate: Bearer つき)。
 //   - JWKS を取れず検証ができなければ 503。
-//   - users を用意できなければ 500。要求の期限切れで用意できなければ 503。
+//   - users の用意がロックの待ちの時間切れ・デッドロック・要求の期限切れで失敗したら 503、ほかの失敗なら 500。
 //
-// 失敗の理由は分類コードだけをログに出す。トークン・署名・JWKS の中身は出さない。
+// 失敗の理由は分類コードだけをログに出す。トークン・署名・JWKS の中身と、利用者の識別子(sub)は出さない。
 func (a *Auth) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		log := a.logger.With("request_id", RequestIDFrom(r.Context()))
@@ -137,10 +140,12 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		sub, _ := claims.GetSubject()
 		userID, err := a.users.EnsureUser(r.Context(), sub)
 		if err != nil {
-			// 失敗の中身(DB のエラー文など)は出さない。原因は usecase 側のログで追う。
-			log.Error("ensure user failed", "sub", sub)
+			// 失敗の中身(DB のエラー文など)と sub は出さない。原因は、同じ request_id の
+			// 利用者の用意の側のログ(種別だけ)で追う。
+			log.Error("ensure user failed")
 			status := http.StatusInternalServerError
-			if errors.Is(err, context.DeadlineExceeded) { // 要求の期限切れ。期限が切れた後でも、別の error は 500 のまま
+			// ロックの待ちの時間切れ・デッドロックと要求の期限切れは 503。期限が切れた後でも、別の error は 500 のまま
+			if errors.Is(err, usecase.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) {
 				status = http.StatusServiceUnavailable
 			}
 			a.write(w, r, status, "")

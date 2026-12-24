@@ -902,11 +902,14 @@ func TestAuth_EnsureUserFailure_500(t *testing.T) {
 		t.Error("next handler was called although EnsureUser failed")
 	}
 	logs := e.logs.String()
-	if !strings.Contains(logs, testSub) {
-		t.Errorf("log does not carry the sub: %s", logs)
+	if strings.Contains(logs, testSub) {
+		t.Errorf("log carries the sub: %s", logs)
+	}
+	if id := rec.Header().Get("X-Request-ID"); id == "" || !strings.Contains(logs, `"request_id":"`+id+`"`) {
+		t.Errorf("log does not carry the request id of the response %q: %s", id, logs)
 	}
 	if strings.Contains(logs, "Error 1045") || strings.Contains(logs, "password") || strings.Contains(logs, "10.0.0.5") {
-		t.Errorf("log carries more than the sub (error text leaked): %s", logs)
+		t.Errorf("log carries the text of the error: %s", logs)
 	}
 }
 
