@@ -1,6 +1,6 @@
 ### 枠予約API 動作確認用(VS Code REST Client)
 #
-# 使い方: 先に `docker compose up -d` で API・MySQL・Keycloak を起動する。
+# 使い方: 先に `.env` を用意して(`cp .env.example .env`)、`docker compose up -d --build --wait` で起動する。
 # 値の置場: リポジトリ直下の .env に SLOTRES_USER1_PASSWORD・SLOTRES_ADMIN1_PASSWORD を書く。
 #   このファイルには値を書かない。
 # 読ませ方: {{$dotenv ...}} は、この .http と同じ場所の .env を読む。そこで http/.env を
@@ -8,7 +8,8 @@
 #   ln -s ../.env http/.env
 # トークン寿命は 300 秒。5分を過ぎたら #2(adminToken)と #3(userToken)を再送信してから続ける
 #   (名前付き要求の応答は再送信するまで更新されない)。
-# 上から順に送る。createSlot の応答の id を後続の {id} に使う。
+# 送る前に、日付を 2 か所書き換える(#4 の枠の日時と、#5 の from・to)。このファイルの日付は見本で、過ぎた日のことがある。
+# 上から順に送る。ただし、5 番と 7 番は 9 番(公開)の後に送る。createSlot の応答の id は後続の枠の {id} に、createReservation の応答の id は予約の詳細と取消の {id} に使う。
 # 管理者の操作は adminToken、利用者の操作は userToken で呼び分ける。
 
 @host = http://localhost:8080
@@ -32,6 +33,8 @@ Content-Type: application/x-www-form-urlencoded
 grant_type=password&client_id=slot-api-client&username=user1&password={{$dotenv SLOTRES_USER1_PASSWORD}}
 
 ### 4. 枠を作成(管理者・下書きで作られる。日時は +09:00 のオフセット付き)
+# 書き換える: startAt・endAt・reservationDeadlineAt。開始は送る日より 2 日以上後の日にし、締切はその前日にする。
+# 過去の日時のままでも枠は作れるが、9a の予約が 422 になる。
 # @name createSlot
 POST {{host}}/slots
 Authorization: Bearer {{adminToken.response.body.access_token}}
@@ -47,6 +50,7 @@ Content-Type: application/json
 
 ### 5. 枠の一覧(利用者: 公開中かつ締切前の枠だけ / 管理者: 全状態)
 # 下書きのうちは利用者の一覧は空になる。9 の公開の後に送ること。
+# 書き換える: from・to。#4 の startAt の日を挟む 2 日にする(合わないと 200 で 0 件になる)。
 GET {{host}}/slots?from=2026-11-01T00:00:00%2B09:00&to=2026-11-02T00:00:00%2B09:00&availableOnly=true&limit=20&offset=0
 Authorization: Bearer {{userToken.response.body.access_token}}
 

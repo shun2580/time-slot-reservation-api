@@ -1,55 +1,26 @@
-> 作成中。現在の進み具合:
-> - 第1段階の土台・認証・枠の管理:完了
-> - 予約・再予約・本人取消・予約の一覧と詳細・同時予約の競合テスト:完了
-> - 第2段階(代理取消・通知):完了
-
 # 枠予約 API
 
 定員制シェアスペース(コワーキングの1日利用など)の時間枠予約 API。Go / MySQL / Docker Compose / Keycloak で作る。
 
-> 第1段階の枠の管理と予約の入口は、全て動く。
-
 Go のバックエンド開発力(レイヤー設計・SQL・トランザクション・認可・テスト)を示すポートフォリオとして作っている。定員の判定と同時予約の排他制御が中心。
 
-## 開発の進め方
+## 見どころ
 
-仕様・テーブル定義・OpenAPI と設計判断は自分で詰める(正本は下の「正本」の節)。実装は、AI エージェントが作る開発の仕組み(以下「ファクトリー」)が契約ごとに作る。
+- 定員の判定と排他: 予約は、枠の行を `SELECT ... FOR UPDATE` でロックしてから、有効な予約を数えて定員と比べる。判定の順は [`internal/usecase/reservation.go`](internal/usecase/reservation.go) の `Reserve`、ロックは [`internal/repository/slot.go`](internal/repository/slot.go) の `LockByPublicID`、隔離水準(READ COMMITTED)とその理由は [`internal/repository/tx.go`](internal/repository/tx.go)。
+- それを守る試験: 使い捨ての MySQL に同時の呼びを投げる。定員と重複予約は [`reservation_concurrent_test.go`](internal/repository/reservation_concurrent_test.go) の `TestReservationRepository_Concurrent_Capacity`。取消が重なる場合は [`reservation_cancel_concurrent_test.go`](internal/repository/reservation_cancel_concurrent_test.go) と [`reservation_admin_cancel_concurrent_test.go`](internal/repository/reservation_admin_cancel_concurrent_test.go)。
+- 設計判断と理由: 仕様の[設計判断の記録](docs/time_slot_reservation_api.md#設計判断の記録)。曖昧な点をどう読んだかは[実装時の解釈](docs/time_slot_reservation_api.md#実装時の解釈)。
+- 件数が増えた時の一覧の検索の実測(EXPLAIN): [`docs/query_plans.md`](docs/query_plans.md)。
 
-- 契約は、1 つの変更の目的と受け入れ条件を書いた GitHub の issue。自分が承認(`approved` ラベル)してから、AI エージェントが実装に入る。
-- AI エージェントは契約ごとに PR を作る。PR には自動の AI レビューと CI(テストと安全検査)が掛かる。
-- AI エージェントが作る PR には、全て自分の Approve が要る(`.github/CODEOWNERS`)。自分がレビューして Approve し、マージする。
-- 予約の核心(ロック・定員の判定・同時予約の競合テスト)も、同じ流れで作る。自分では書かない。
-- 第1段階の土台(認証・枠の管理)も、AI エージェントが実装し、自分がレビューした。
+## 進み具合と作る範囲
 
-## ディレクトリ構成と Laravel との対応
-
-PHP / Laravel の経験がある人向けに、Go 側の置き場所を対応づける。
-
-| パス | Laravel での近い物 | 役割 |
+| 段階 | 作るもの | 状態 |
 |---|---|---|
-| `cmd/api` | `public/index.php` と bootstrap | エントリポイント。起動と配線を行う |
-| `internal/config` | `config/*.php` と `.env` | 設定の読み込み(値は `.env` から) |
-| `internal/entity` | Eloquent の Model | 業務の型。DB を知らない純粋な型 |
-| `internal/usecase` | Service・Action クラス | 業務ルールの置場。認可もここで行う |
-| `internal/repository` | Eloquent のクエリ / Repository | SQL を手書きする層 |
-| `internal/handler` | Controller とルート | リクエストの受付とレスポンスの組み立て |
-| `internal/middleware` | Middleware | 認証(JWT 検証)やリクエスト ID の付与 |
-| `migrations` | `database/migrations` | スキーマ変更(golang-migrate の SQL ファイル) |
-| `docker-compose.yml` | Laravel Sail | API・MySQL・Keycloak などの起動定義 |
-| テスト | PHPUnit と `RefreshDatabase` | usecase の単体テスト、testcontainers による使い捨て MySQL |
+| 第1段階 | Docker Compose(API・MySQL・Keycloak)、マイグレーション、OpenAPI、JWT の検証、枠の管理、空き枠の検索、予約・再予約・本人取消・自分の予約一覧、予約の履歴、同時予約の競合テスト | 完了 |
+| 第2段階 | 代理取消、通知待ちの書き込み、送信処理(別プロセス)、Keycloak 管理APIからの宛先取得、Mailpit | 完了 |
+| 第3段階 | README と設計判断の整理、EXPLAIN による検索の確認 | 完了 |
+| 第4段階以降 | gRPC の入口、Next.js の画面 | 作っていない |
 
-## 正本
-
-仕様と設計判断は次の3つが正本。実装はこれらと食い違わせない。
-
-- [仕様](docs/time_slot_reservation_api.md)
-- [テーブル定義](docs/time_slot_reservation_api_tables.md)
-- [OpenAPI 定義](api/openapi.yaml)
-
-## 作る順番
-
-- 第1段階: Docker Compose(API・MySQL・Keycloak)、マイグレーション、OpenAPI、JWT の検証、枠の管理、空き枠の検索、予約・再予約・本人取消・自分の予約一覧、予約の履歴、同時予約の競合テスト
-- 第2段階: 代理取消、通知待ちの書き込み、送信処理(別プロセス)、Keycloak 管理APIからの宛先取得、Mailpit
+仕様の[将来の課題](docs/time_slot_reservation_api.md#将来の課題)にある、個人データの保存期間の扱い、退会の扱い、枠の作成の二重送信の防止、本番のメールサーバーを使った送信(暗号化・認証)も作っていない。同じ所にある、利用者 1 人の認証がデータベースで待つ間、ほかの利用者の認証も待つことがある点の解消にも、まだ手を付けていない。
 
 ## 起動方法
 
@@ -68,7 +39,17 @@ docker compose up -d --build --wait
 curl http://localhost:8080/healthz
 ```
 
-`/healthz` のほかの呼びにはトークンが要る。Keycloak からトークンを取って API を呼ぶ例は [`http/slots.http`](http/slots.http) にある(VS Code の REST Client 拡張用。使い方はファイルの先頭。枠を作る例の日時は、送る時点より後の日時に書き換える)。開発用の利用者は `user1` と `user2`、管理者は `admin1` で、パスワードは `.env` の `SLOTRES_` で始まる値。
+`/healthz` のほかの呼びにはトークンが要る。Keycloak からトークンを取って API を呼ぶ例は [`http/slots.http`](http/slots.http) にある(VS Code の REST Client 拡張用。使い方はファイルの先頭)。開発用の利用者は `user1` と `user2`、管理者は `admin1` で、パスワードは `.env` の `SLOTRES_` で始まる値。
+
+`http/slots.http` を使う前に、次の 2 つをする。
+
+1. 拡張はパスワードを `http/.env` から読むので、リポジトリの直下で次を打って、`.env` を `http/` からも読めるようにする。`http/.env` も git の追跡外になる。
+
+   ```sh
+   ln -s ../.env http/.env
+   ```
+
+2. 4 番の枠の日時(`startAt`・`endAt`・`reservationDeadlineAt`)と、5 番の一覧の `from`・`to` の両方を書き換える。開始は送る日より 2 日以上後の日にして、締切はその前日にする。`from` と `to` は、その開始の日を挟む。4 番が過去の日時のままだと枠は作れるが予約が 422 になり、5 番を書き換えないと一覧が 0 件になる。5 番は 9 番(公開)の後に送る。公開の前の枠は、利用者の一覧に出ない。
 
 開く口は次の 3 つで、どれも `127.0.0.1` だけに開く。
 
@@ -84,12 +65,16 @@ curl http://localhost:8080/healthz
 docker compose exec mailpit wget -qO- http://127.0.0.1:8025/api/v1/messages
 ```
 
-止め方は 2 つある。
+止め方は次のとおり。続きから使う時は `stop` と `start` を使う。
 
 ```sh
-docker compose down      # コンテナを消す。DB の中身は残る
+docker compose stop      # コンテナを止める。コンテナも DB の中身も残る
+docker compose start     # stop で止めたコンテナを起こす
+docker compose down      # コンテナを消す。DB の中身は残るが、Keycloak の利用者は次の起動で作り直される
 docker compose down -v   # DB の中身も消す
 ```
+
+`down` の後に起動すると、利用者は同じ名前でも別の利用者になる。DB の枠と予約は残るが、前に取った予約は本人の予約一覧に出なくなり、席が残っていれば、同じ枠をもう 1 度予約できる(前の予約も席を使ったまま残る)。
 
 ### ブラウザから API を呼ぶ(Swagger UI)
 
@@ -104,7 +89,77 @@ docker compose down -v   # DB の中身も消す
 2. <http://localhost:8080/> を開き、「Authorize」を押してトークンの値を貼る(先頭の `Bearer` は付けない)。
 3. 呼びたい操作を開き、「Try it out」、「Execute」の順に押す。
 
+   取消の `reservationId` に入れるのは、枠の id ではなく予約の id(予約した時の応答や予約の一覧で、`slot` の中でなく外にある `id`)で、枠の id を入れると 404 になる。
+
 画面と API は同じ口(8080)から出るので、API に CORS は足していない。`swagger-ui` が止まっている間は、画面も手元からの API の呼びも届かない。`api` が止まっている間の呼びは 502 になる。実行した後の「Curl」の欄にはトークンがそのまま出るので、画面の写しを人に渡す時はその欄を写さない。トークンは 300 秒で切れる。401 が出たら取り直す。
+
+## 代理取消から通知メールまでの通しの確かめ
+
+管理者の代理取消から、通知メールが Mailpit に届くまでを、手元の Docker Compose で確かめる。予約(9a)から代理取消(9f)までは、Keycloak のコンテナを作り直さずに続けて打つ。作り直すと予約した利用者が居なくなり、通知は届かない(状態は `failed` になる)。
+
+1. `.env` を用意してから(「起動方法」の節)、起動する。`http/.env` がまだ無ければ、「起動方法」の節のとおりに用意する。
+
+   ```sh
+   docker compose up -d --build --wait
+   ```
+
+2. `http/slots.http` の 2・3・4・9・9a・9f を順に送る。4 の日時は、「起動方法」の節のとおりに書き換えてから送る。9e(本人取消)は送らない。9f は 204 が返る。
+3. 通知待ちの行を見る。`status` が `sent` なら送信済み。送信処理は 5 秒ごとに行を確かめるので、`pending` なら少し待ってもう一度打つ。
+
+   ```sh
+   docker compose exec mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE" -e "SELECT id, kind, status, attempt_count, last_error_kind FROM notification_outbox"'
+   ```
+
+4. 届いたメールを見る。宛先は `user1@example.test`、件名は「予約が取り消されました」。
+
+   ```sh
+   docker compose exec mailpit wget -qO- http://127.0.0.1:8025/api/v1/messages
+   ```
+
+メールは Mailpit で受け止め、外へは出ない。届かない時は、3 の `last_error_kind` と `docker compose logs sender` を見る。
+
+## 開発の進め方
+
+仕様・テーブル定義・OpenAPI と設計判断は、AI の提案を検討して自分で決める。影響の小さい既定値と実装時の解釈の多くは AI が決め、仕様書の「設計判断の記録」と「実装時の解釈」にその旨を書いている(正本は下の「正本」の節)。実装は、AI エージェントが作る開発の仕組み(以下「ファクトリー」)が契約ごとに作る。
+
+- 契約は、1 つの変更の目的と受け入れ条件を書いた GitHub の issue。自分が承認(`approved` ラベル)してから、AI エージェントが実装に入る。
+- AI エージェントは契約ごとに PR を作る。PR には自動の AI レビューと CI(テストと安全検査)が掛かる。
+- AI エージェントが作る PR には、全て自分の Approve が要る(`.github/CODEOWNERS`)。自分がレビューして Approve し、マージする。
+- 予約の核心(ロック・定員の判定・同時予約の競合テスト)も、同じ流れで作る。自分では書かない。
+- 第1段階の土台(認証・枠の管理)も、AI エージェントが実装し、自分がレビューした。
+- 自動の AI レビューが見る項目は[レビューの点検表](docs/review-checklist.md)(英語)。
+
+## 正本
+
+仕様と設計判断は次の3つが正本。実装はこれらと食い違わせない。
+
+- [仕様](docs/time_slot_reservation_api.md)
+- [テーブル定義](docs/time_slot_reservation_api_tables.md)
+- [OpenAPI 定義](api/openapi.yaml)
+
+## ディレクトリ構成と Laravel との対応
+
+PHP / Laravel の経験がある人向けに、Go 側の置き場所を対応づける。
+
+| パス | Laravel での近い物 | 役割 |
+|---|---|---|
+| `cmd/api` | `public/index.php` と bootstrap | エントリポイント。起動と配線を行う |
+| `cmd/sender` | `php artisan queue:work` のワーカー | 通知待ちの行を読んでメールを送る別プロセス |
+| `internal/config` | `config/*.php` と `.env` | 設定の読み込み(環境変数から。`.env` の値は Docker Compose が環境変数にして渡す) |
+| `internal/entity` | Eloquent の Model | 業務の型。DB を知らない純粋な型 |
+| `internal/usecase` | Service・Action クラス | 業務ルールの置場。認可もここで行う |
+| `internal/repository` | Eloquent のクエリ / Repository | SQL を手書きする層 |
+| `internal/handler` | Controller とルート | リクエストの受付とレスポンスの組み立て |
+| `internal/middleware` | Middleware | 認証(JWT 検証)やリクエスト ID の付与 |
+| `internal/keycloak` | 外部 API を呼ぶ Service クラス | 通知の宛先を Keycloak の管理 API から取る |
+| `internal/mail` | `Mail` ファサード | SMTP でメールを送る |
+| `migrations` | `database/migrations` | スキーマ変更(golang-migrate の SQL ファイル) |
+| `api` | (Laravel の標準には無い) | OpenAPI の定義 |
+| `docker-compose.yml` | Laravel Sail | API・MySQL・Keycloak などの起動定義 |
+| `docker` | Sail の設定ファイル | Keycloak の realm と Swagger UI の中継の設定 |
+| `http` | (Laravel の標準には無い) | API を呼ぶ例(VS Code の REST Client 用) |
+| `scripts/ci` | `composer` の scripts | CI が走らせる検査の script |
+| テスト | PHPUnit と `RefreshDatabase` | usecase の単体テスト、testcontainers による使い捨て MySQL |
 
 ## 環境変数
 
@@ -157,32 +212,11 @@ bash scripts/ci/test.sh
 Docker を使わない試験だけを走らせる時は、次の package を指定する。
 
 ```sh
-go test ./cmd/... ./internal/config ./internal/entity ./internal/keycloak ./internal/mail ./internal/middleware ./internal/usecase
+go test ./cmd/sender ./internal/config ./internal/entity ./internal/keycloak ./internal/mail ./internal/middleware ./internal/usecase
 ```
 
-`internal/handler` と `internal/repository` 以下は、Docker を使う試験を含むので入れていない。
+`cmd/api`・`internal/handler` と `internal/repository` 以下は、Docker を使う試験を含むので入れていない。
 
-## 第2段階の通しの確かめ
+## ライセンス
 
-管理者の代理取消から、通知メールが Mailpit に届くまでを、手元の Docker Compose で確かめる。予約(9a)から代理取消(9f)までは、Keycloak のコンテナを作り直さずに続けて打つ。
-
-1. `.env` を用意してから(「起動方法」の節)、起動する。
-
-   ```sh
-   docker compose up -d --build --wait
-   ```
-
-2. `http/slots.http` の 2・3・4・9・9a・9f を順に送る。4 の日時は、送る時点より後に書き換える。9e(本人取消)は送らない。9f は 204 が返る。
-3. 通知待ちの行を見る。`status` が `sent` なら送信済み。送信処理は 5 秒ごとに行を確かめるので、`pending` なら少し待ってもう一度打つ。
-
-   ```sh
-   docker compose exec mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE" -e "SELECT id, kind, status, attempt_count, last_error_kind FROM notification_outbox"'
-   ```
-
-4. 届いたメールを見る。宛先は `user1@example.test`、件名は「予約が取り消されました」。
-
-   ```sh
-   docker compose exec mailpit wget -qO- http://127.0.0.1:8025/api/v1/messages
-   ```
-
-メールは Mailpit で受け止め、外へは出ない。届かない時は、3 の `last_error_kind` と `docker compose logs sender` を見る。
+MIT License。全文は [`LICENSE`](LICENSE)。
