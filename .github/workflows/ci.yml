@@ -40,9 +40,9 @@ jobs:
       - name: Run the product's checks
         run: bash scripts/ci/test.sh
 
-      # At least one test was executed (a skipped one does not count), and no fewer than at the base commit. The count
+      # At least one test was executed, none was skipped, and no fewer were executed than at the base commit. The count
       # is read from the XML that scripts/ci/test.sh wrote, not from a number kept in the repository. A push to main has
-      # no base: it needs one executed test only. The script that counts is the one at the base commit, not the one the
+      # no base: only the first two apply. The script that counts is the one at the base commit, not the one the
       # pull request brings: a pull request that changed it to count nothing would lower its own bar. It is copied next to
       # the original, because it finds the root of the repository from where it is. (The first pull request that adds it
       # has none at the base, and a push has no base: both use the one in the checkout, the first with a notice. A base

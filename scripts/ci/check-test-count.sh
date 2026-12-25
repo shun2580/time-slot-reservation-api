@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks that the tests really ran: at least one test was executed, and no fewer than at the base commit.
+# Checks that the tests really ran: at least one test was executed, none was skipped, and no fewer were executed than at
+# the base commit.
 #
 #   scripts/ci/check-test-count.sh [--base=<commit>]
 #
@@ -9,10 +10,21 @@
 # depth), and this script counts the <testcase> elements that have no <skipped> child. That is the number of tests
 # "executed": a test that failed counts, a skipped one does not.
 #
+# One skipped test at the head fails the check, with or without --base (the base commit is only counted, its skips do not
+# matter). "Skipped" is what the result files say, in any of these ways:
+#   * a <testcase> with a <skipped> child (bats, pytest, Node.js, Go through a JUnit converter, PHPUnit). A tool may
+#     write an expected failure, a "todo" or an incomplete test this way too: they count as skipped;
+#   * a <testsuite> or <testsuites> whose "skipped" or "disabled" attribute is not 0 although no <testcase> under it has
+#     a <skipped> child;
+#   * a <testsuite> with a "file" attribute that names a PHP file and no <testcase> under it whose "class" attribute is
+#     the suite's name: PHPUnit writes a test class that is skipped in setUpBeforeClass() this way, and nothing else in the
+#     file says it was skipped. PHPUnit does not close that suite before the next class, so the suite of the skipped class
+#     can hold the suites and test cases of the classes that ran after it.
+#
 # It fails when git tracks any file under test-results/ (a result file committed by mistake would be counted in a fresh
 # clone even if no test ran; keep test-results/ in .gitignore), when git cannot be asked (not a git repository, or no git),
 # when test-results/ is missing or holds no XML file, when a file cannot be read as JUnit XML (a DOCTYPE or an entity
-# declaration is refused), and when fewer than one test was executed.
+# declaration is refused), when fewer than one test was executed, and when the head has a skipped test.
 #
 # With --base=<commit> (a pull request) it also runs scripts/ci/test.sh of that commit in a separate checkout, counts
 # what that run wrote, and fails when the head executed fewer tests than the base commit. The base count is a number of
@@ -20,11 +32,11 @@
 # test-results/ they are removed from the separate checkout before its tests run (a notice), so the base count is only what
 # its own scripts/ci/test.sh wrote: failing on it would block the very change that untracks them, and keeping them would
 # inflate the base count. The base has no count (a notice, and only
-# the "at least one" rule applies) when the base commit has no scripts/ci/test.sh, or its run wrote no readable result.
-# Without --base (a push to main, a run by hand) only the "at least one" rule applies. A base commit that is not in the
+# the rules on the head apply) when the base commit has no scripts/ci/test.sh, or its run wrote no readable result.
+# Without --base (a push to main, a run by hand) only the rules on the head apply. A base commit that is not in the
 # clone fails the check: check out the whole history (fetch-depth: 0).
 #
-# Needs bash, git and python3. Exit status: 0 both rules hold; 1 a rule is broken or a result cannot be read; 2 usage.
+# Needs bash, git and python3. Exit status: 0 every rule holds; 1 a rule is broken or a result cannot be read; 2 usage.
 set -euo pipefail
 
 NAME="check-test-count"
@@ -47,7 +59,9 @@ done
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$here/../.." && pwd)
 
-# count_results <directory>: prints "files cases skipped executed" and returns 0, or says why it cannot and returns 1.
+# count_results <directory>: prints "files cases skipped executed hidden" on the first line, then one line for each
+# skipped test or suite (at most 20), and returns 0; or says why it cannot and returns 1. "hidden" is the number of
+# suites that were skipped without any <testcase> saying so (see the head of this file).
 count_results() {
     python3 -I - "$1" <<'PYTHON'
 import os
@@ -69,7 +83,20 @@ if not paths:
     print("no *.xml result file under %s" % directory, file=sys.stderr)
     sys.exit(1)
 
-cases = skipped = 0
+cases = skipped = hidden = 0
+found = []
+
+
+def note(path, what):
+    # The names come from the result files: keep each on one short line.
+    text = "".join(c if c.isprintable() else " " for c in "%s: %s" % (path, what))
+    found.append(text[:300])
+
+
+def reports_skips(element):
+    return any(element.get(key, "").strip() not in ("", "0") for key in ("skipped", "disabled"))
+
+
 for path in paths:
     shown = os.path.relpath(path, directory)
     try:
@@ -94,8 +121,24 @@ for path in paths:
         cases += 1
         if any(child.tag == "skipped" for child in case):
             skipped += 1
+            note(shown, "%s %s" % (case.get("classname", ""), case.get("name", "")))
+    for suite in root.iter():
+        if suite.tag not in ("testsuites", "testsuite"):
+            continue
+        name = suite.get("name", "")
+        inner = list(suite.iter("testcase"))
+        if reports_skips(suite) and not any(child.tag == "skipped" for case in inner for child in case):
+            hidden += 1
+            note(shown, "suite %s reports skipped tests that no test case names" % name)
+        elif (suite.tag == "testsuite" and suite.get("file", "").endswith(".php")
+              and not any(case.get("class") == name for case in inner)):
+            # One such suite is one test class. The test cases of other classes under it do not count (see the head).
+            hidden += 1
+            note(shown, "suite %s holds no test case of its class (a class skipped in setUpBeforeClass is written this way)" % name)
 
-print(len(paths), cases, skipped, cases - skipped)
+print(len(paths), cases, skipped, cases - skipped, hidden)
+for line in found[:20]:
+    print(line)
 PYTHON
 }
 
@@ -117,20 +160,25 @@ fi
 if ! head_count=$(count_results "$ROOT/$RESULTS" 2>&1); then
     fail "the head has no readable test result: $head_count. scripts/ci/test.sh has to write JUnit XML into $RESULTS/ at the root of the repository"
 fi
-read -r head_files head_cases head_skipped head_executed <<<"$head_count"
+read -r head_files head_cases head_skipped head_executed head_hidden <<<"$head_count"
 report "head" "$head_files" "$head_cases" "$head_skipped" "$head_executed"
 if [ "$head_executed" -lt 1 ]; then
     fail "no test was executed ($head_cases test cases, $head_skipped skipped): a check with no executed test does not pass"
 fi
+if [ "$head_skipped" -gt 0 ] || [ "$head_hidden" -gt 0 ]; then
+    # The prefix keeps a name from the result files from being read as a command of the CI runner.
+    tail -n +2 <<<"$head_count" | sed 's/^/  skipped: /' >&2
+    fail "the head has skipped tests ($head_skipped skipped test case(s), $head_hidden skipped suite(s) with no test case of their own): a check with a skipped test does not pass"
+fi
 
 if [ -z "$base" ]; then
-    echo "$NAME: no base commit given: only the rule \"at least one test executed\" is applied"
+    echo "$NAME: no base commit given: only the rules on the head are applied"
     exit 0
 fi
 
 git -C "$ROOT" cat-file -e "$base^{commit}" 2>/dev/null || fail "the base commit $base is not in this clone: check out the whole history (fetch-depth: 0)"
 if ! git -C "$ROOT" cat-file -e "$base:scripts/ci/test.sh" 2>/dev/null; then
-    echo "::notice::$NAME: the base commit has no scripts/ci/test.sh, so it has no test count: only the rule \"at least one test executed\" is applied"
+    echo "::notice::$NAME: the base commit has no scripts/ci/test.sh, so it has no test count: only the rules on the head are applied"
     exit 0
 fi
 
@@ -154,10 +202,10 @@ if [ "$base_status" -ne 0 ]; then
 fi
 
 if ! base_count=$(count_results "$scratch/base/$RESULTS" 2>&1); then
-    echo "::notice::$NAME: the base commit has no readable test result ($base_count), so it has no test count: only the rule \"at least one test executed\" is applied"
+    echo "::notice::$NAME: the base commit has no readable test result ($base_count), so it has no test count: only the rules on the head are applied"
     exit 0
 fi
-read -r base_files base_cases base_skipped base_executed <<<"$base_count"
+read -r base_files base_cases base_skipped base_executed _ <<<"$base_count"
 report "base" "$base_files" "$base_cases" "$base_skipped" "$base_executed"
 if [ "$head_executed" -lt "$base_executed" ]; then
     fail "the head executed $head_executed tests and the base commit $base_executed: a change must not lower the number of executed tests"

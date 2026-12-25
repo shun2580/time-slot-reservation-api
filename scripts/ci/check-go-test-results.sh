@@ -3,9 +3,9 @@
 #
 #   scripts/ci/check-go-test-results.sh <go-test.jsonl> <required-tests-file>
 #
-# 1. No test is skipped. A test that stops with t.Skip, t.Skipf or t.SkipNow fails this check, at any depth. A skipped
-#    test is not counted as executed by scripts/ci/check-test-count.sh, so a new test that skips itself would pass that
-#    check and still never run.
+# 1. No test is skipped. A test that stops with t.Skip, t.Skipf or t.SkipNow fails this check, at any depth.
+#    scripts/ci/check-test-count.sh fails on a skipped test too, from the XML that scripts/ci/test.sh writes; this check
+#    reads the report of go test itself and so does not depend on that conversion.
 # 2. Every test named in <required-tests-file> ran and passed. One test per line: the import path of its package, white
 #    space, and the name of the top-level test. An empty line and a line that starts with # are ignored. These are the
 #    tests that start a Docker container: they must run in CI, and a test that is missing, renamed or skipped is an error.
