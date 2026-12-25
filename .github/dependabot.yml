@@ -1,5 +1,6 @@
-# Version updates run monthly. The minor and patch updates of each package ecosystem arrive as one pull request;
-# each major update arrives as its own pull request.
+# Version updates run monthly, except for the Go modules: theirs are turned off ("open-pull-requests-limit: 0"), and
+# their security updates still arrive. The minor and patch updates of each package ecosystem arrive as one pull
+# request; each major update arrives as its own pull request.
 # https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#groups--
 #
 # Dependabot's pull requests are not merged: each update is filed again as a contract, and its pull request is closed.
@@ -22,7 +23,7 @@ updates:
 
   # product: add one entry per language and kind of definition of this product, each with its own "schedule",
   # "cooldown" and "groups", and list the matching definition files in .github/CODEOWNERS.
-  # With several entries there is one monthly pull request per ecosystem.
+  # With several entries there is one monthly pull request per ecosystem whose version updates are on.
   #
   # PHP (Composer)
   # - package-ecosystem: "composer"
@@ -57,6 +58,8 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    # No version updates for the Go modules. This limit does not apply to security updates.
+    open-pull-requests-limit: 0
     cooldown:
       default-days: 7
     groups:
